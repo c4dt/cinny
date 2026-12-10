@@ -1,0 +1,311 @@
+# Trellis on Cinny: context for Claude
+
+This is a fork of Cinny (https://github.com/cinnyapp/cinny, cloned 9 Dec 2026 at v5.0.2,
+branch `trellis` off `dev`). Goal: Trellis's layout (compact space overview sidebar, topic
+stack in the message pane) on top of Cinny's existing functionality (login, crypto, media,
+composer, settings).
+
+- Everything below the line is the AGENTS.md of the prototype repo, `../trellis`, copied
+  unchanged. Its file paths (`overview/…`, `bench/…`, `lib/…`, `test/…`) are in that repo,
+  not here. Its design decisions still hold; ask before reversing any of them.
+- Its next step 6 calls Cinny "React + matrix-js-sdk". That is out of date: Cinny v5 has no
+  matrix-js-sdk dependency and uses its own client layer in `src/client/` (sync, crypto,
+  key backup, storage). So the prototype's SDK calls (`threadSupport: false`,
+  `paginateEventTimeline`, the unlock flow) do not carry over; read `src/client/` and
+  `src/app/features/room/thread-view/` to see how Cinny exposes timeline and thread events.
+- Keep Trellis code in new files (suggested: `src/app/features/trellis/`) with as few edits
+  to Cinny's own files as possible, so merging upstream `dev` stays cheap.
+- Only `src/app/features/trellis/cinny.ts` (the adapter) may import from `src/client/` or
+  from Cinny's hooks and atoms. The rest of the Trellis code imports from the adapter. After
+  an upstream merge, type errors should then land in that one file.
+- Cinny files edited for Trellis (keep this list complete; each edit carries a `// trellis`
+  comment, so `git grep -n "// trellis"` finds them): none yet. Planned:
+  `src/app/pages/Router.tsx`, `src/app/features/room/RoomView.tsx`,
+  `src/app/pages/client/SidebarNav.tsx`.
+- Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
+  `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
+  changes them often.
+- Remotes: `upstream` is cinnyapp/cinny (push disabled). `dev` mirrors `upstream/dev`;
+  Trellis work happens on `trellis`. Updating from upstream:
+  ```
+  git fetch upstream
+  git switch dev && git merge --ff-only upstream/dev
+  git switch trellis && git merge dev
+  npm ci && npm run typecheck && npm run lint && npm run build
+  ```
+  Merge, do not rebase. Install with `npm ci`, not `npm install`, so `package-lock.json`
+  stays as upstream has it.
+- Use git here, not jj. Node version comes from `devbox.json` (matches `.node-version`).
+- Licence is AGPL-3.0-only.
+
+---
+
+# Trellis (Matrix client experiments): context for Claude
+
+This folder continues a claude.ai conversation (December 2026). The tool is called **Trellis** (named 9 Dec 2026) and lives in
+`~/Root/Tools/trellis` (moved from `~/tmp/matrix`). File names, localStorage keys (`mxov.*`) and the account data type
+`app.matrix-overview.prefs` keep their old names so stored settings survive; new sign-ins show as device "Trellis". The owner is unhappy
+with Element and is designing a Matrix client interface around a compact space
+overview and Zulip-style topics. Read this file first; it carries the decisions made
+so far. Ask before reversing any of them.
+
+## The problem with Element (owner's words, summarised)
+
+- Threads open in a right-hand column, which squeezes the other columns, especially with
+  space + sub-space + room open.
+- Some DMs only show under "Home"; they can't be filed into the sub-space they belong to.
+- Likes Zulip's topic model, but wants an overview across many spaces.
+
+## Part 1: the overview sidebar (`overview/matrix-overview.html`)
+
+One HTML page, no build. Since 9 Dec 2026 it runs on **matrix-js-sdk** (the same
+`bench/sdk.js` bundle, loaded with `import('../bench/sdk.js')`) with Rust crypto: one client,
+one sync loop, drives both the sidebar and the message pane. (Two sync loops on one device
+would steal each other's to-device room keys, which is why the old plain-`fetch` loop was
+removed rather than kept beside the SDK.) Must be served over http (ES modules, SSO).
+Current design, as requested by the owner:
+
+- Compact sidebar, one row per entry, modelled on Radicle's channel list: space = section
+  header in caps with a collapse caret; sub-spaces always shown as indented sub-headers.
+- Message pane on the right: the room's **topic stack** (decision 3 below): one
+  row per topic (title, unread count, message count, people, last activity), exactly one
+  topic open (the latest unless another is clicked), "… N older topics", and a
+  Topics / Timeline toggle in the header. "Open in Element" link stays.
+- **Writing** (since 9 Dec 2026, `send()`): the open topic has a composer (Enter sends,
+  Shift+Enter new line). A message written there is a **thread reply** to the topic's first
+  message (`m.thread`, `is_falling_back: true`, fallback `m.in_reply_to` = last message of
+  that thread). ↩ on a message answers it: same thread, `m.in_reply_to` = that message,
+  `is_falling_back: false`; if the message is in (or the root of) another thread, that
+  thread is used. "+ New topic" posts a plain message; its event id is remembered in
+  localStorage `mxov.starts` (not synced) and passed to `group()` as `m.start`, so timing
+  cannot glue it to the previous topic. The Timeline view has ↩ and a new-topic box.
+  Plain `m.text` only (no markdown, no mentions, no media). The relation is built by hand
+  because the client runs with `threadSupport: false`. Drafts are kept per room + topic in
+  memory; a failed send puts the text back. Works in sample mode too (local only).
+- **Editing** (since 9 Dec 2026, `edit()`): ✎ on one of the user's own messages puts its
+  plain text in the composer ("Editing your message", Save, Escape or ✕ cancels; the topic
+  draft comes back afterwards). Saving sends an `m.replace` with `m.new_content` (plain
+  `m.text`, so formatting of the original is lost). Empty or unchanged text only ends the
+  edit. `collect()` applies an edit only if it comes from the message's author, marks the
+  message "(edited)", and reads `m.relates_to` from the original event (the SDK folds an
+  edit into `getContent()`, which has no relation). Works in sample mode too (local only).
+- **Message bodies**: `formatted_body` (`org.matrix.custom.html`) is shown as HTML after
+  **DOMPurify** (`lib/purify.js`, config `PCFG`: Matrix tag list, only `href`, only
+  http/https/mailto, `<mx-reply>` dropped); plain bodies get their URLs turned
+  into links. Every link gets `target="_blank" rel="noopener noreferrer"`. Grouping and
+  titles still use the plain `body`.
+- **Images** (owner's request, 9 Dec 2026; before that none were shown): `m.image`,
+  stickers and `<img src="mxc://…">` in formatted bodies are fetched with the access token
+  (`/_matrix/client/v1/media/…`, thumbnail 800x600 with fallback to the full file, legacy
+  `/_matrix/media/v3` as second try) and shown from a `blob:` URL; files from encrypted
+  rooms are checked (SHA-256) and decrypted in the page (AES-CTR, WebCrypto). Only raster
+  images recognised by their first bytes (`sniff()`: PNG, JPEG, GIF, WebP, AVIF, BMP) are
+  shown, never SVG, because a blob opened in a tab runs on this origin. Loading is lazy
+  (IntersectionObserver, `hydrate()`). Images **from the internet** load directly, with
+  `referrerpolicy="no-referrer"`: `<img src="https://…">` in formatted bodies, and up to 4
+  links to image files (png, jpg, gif, webp, avif) per message, shown below the text. The
+  other site sees the user's address; there is no switch for it yet. Other media (video,
+  audio, files) are still not shown.
+- Unread per topic = messages after the user's read receipt (`room.getEventReadUpTo`),
+  frozen at the moment the room was opened (`S.upTo`), so the marks stay while it is open.
+- **Read receipts** (owner's request, 9 Dec 2026; before that the page sent none):
+  `markRead()` posts `/read_markers` with `m.read` (public, unthreaded, so it covers
+  threads) and `m.fully_read` for the room's latest event when a room is opened, and for
+  messages arriving while it is open and the page is visible.
+- **Room budget**: the first space in the order shows `top` rooms (default 8); each next
+  space keeps `fall` % (default 80 %), never below `min` (2). Sub-spaces get 60 % of their
+  parent. Within a section the **n most used** rooms are picked (decayed visit count,
+  half-life 7 days, ties by last activity) and then shown **alphabetically**.
+- **DMs above rooms** in every section, picked by recent activity (limited by `dm`,
+  default 4, same falloff) and shown **alphabetically** like rooms. A top "Direct messages" section holds DMs not in any space;
+  "Other rooms" at the bottom holds rooms in no space.
+- **Unread in the sidebar** (9 Dec 2026): the number is the server's notification count
+  (`getUnreadNotificationCount`). A room with 0 notifications but a message from someone
+  else after the user's read receipt (`hasUnread()`, looks only at the events loaded so
+  far) gets a **dot**, like Element (owner's choice, 9 Dec 2026: rooms set to mentions
+  only looked read). Dot rooms count as unread for "always visible".
+- "… N more" row (one line, shows hidden unread total) expands in place.
+- Pins: a pinned room is always visible. So is every room or DM **with unread messages**
+  (owner's request, 9 Dec 2026; before that they were only counted on the "… more" row);
+  once opened it falls back behind "… more" unless it is within the budget. Any room/DM can be shown in one or more extra
+  spaces/sub-spaces ("Show in spaces" checkboxes) — private, local mapping.
+- Spaces ordered manually: drag top-level headers, or ⋯ menu Move up/down/top.
+- Settings (gear): login (server address first, then "Login with SSO" or "Login with user
+  account"; the latter reveals user name + password / access token), unlock with Security Key or
+  Security Phrase, budget sliders, **topic sliders** (the owner wants these kept in
+  settings, not in the room view), open-in URL.
+- Prefs are stored in localStorage `mxov.prefs` and synced to account data type
+  `app.matrix-overview.prefs` (keys: order, pins, extra, rvisits, visits, collapsed,
+  budget, base, custom, topics). `topics` = grouping parameters + depth, view, why. `dmMap` is an old key migrated into `extra`.
+- **Unlock state** (since 9 Dec 2026, `checkUnlocked()` / `showUnlock()`): the Security
+  Key is asked once per sign-in and **not stored** (owner's decision, 9 Dec 2026: the TODO
+  item "store the security key locally" is solved by reusing the crypto store). At startup
+  the page asks the crypto store whether it holds the backup key
+  (`getSessionBackupPrivateKey()`; without a server backup: this device is cross-signing
+  verified). If so, the key field and button are hidden, "Enter Security Key again" brings
+  them back, and the backup is re-enabled after the first sync. Messages that still fail
+  then read "N could not be decrypted" in the room header.
+- SSO: `/login/sso/redirect?redirectUrl=…`, then `m.login.token`.
+- Session (hs, token, me, device) in localStorage `mxov.session` only if "Stay signed in"
+  is ticked. Crypto store uses its own IndexedDB prefix `mxov` (`cryptoDatabasePrefix`) so
+  it does not collide with the bench's device on the same origin; a fresh sign-in drops the
+  old store first, and Disconnect reloads the page (the store can only be deleted once its
+  connection is closed).
+- Sample mode (not signed in) has sample conversations for Climbing club › general and
+  Anna Keller, so the topic stack can be tried without an account.
+
+## Part 2: topics (`bench/topic-bench.html`)
+
+### Decisions (agreed with the owner)
+
+1. **Topic grouping is private** to the user (later: store in room account data, synced
+   across the user's devices). Not shared with others.
+2. **Grouping = explicit links first, then a time + people score.** No Bayesian classifier
+   (topics are open-ended → clustering, not classification; chat messages are short and
+   multilingual DE/EN). Text similarity (small multilingual embedding model in the
+   browser) is a possible later layer; an LLM only optional later.
+3. **Display = topic stack** in the message pane: older topics as one-line rows (title,
+   people, count, last activity, unread), latest topic open at the bottom with the
+   composer; clicking a row opens it and closes the previous one; "… N older topics".
+   A timeline view (chronological with topic stripes) is a secondary toggle.
+4. **Encrypted rooms are needed early** (most DMs are encrypted) → the bench already uses
+   matrix-js-sdk with Rust crypto and restores the key backup with the Security Key.
+5. Titles: no LLM for now. First message, cleaned (strip reply fallback `> ` lines,
+   markdown, collapse whitespace); if it has < 5 words use the first message with ≥ 5
+   words; cut at ~60 chars on a word boundary. Manual rename planned.
+
+### Grouping algorithm (`group()` in `lib/topics.js`, shared by overview, bench and `test/analyze-shape.mjs`)
+
+For each message in time order:
+1. `m.relates_to.rel_type == m.thread` → topic of the thread root.
+2. `m.in_reply_to` → topic of the replied-to message, unless it is older than `rD` days
+   (default 7) → new topic ("continues" link planned).
+3. Loose message → score every recent topic:
+   `fit = 0.5^(gap/T) + (sender already in topic ? wP : 0) + (mentions a participant, or topic's last message mentioned the sender ? wM : 0)`
+   Time, same-person and "was just addressed" only count while `gap <= 10 T`. Naming a
+   participant (structured mention, or any word >= 3 chars of their display name as a whole
+   word, so first names match) counts within 10 T; beyond that, up to `mW` hours, only
+   naming the person who spoke **last** in the topic counts (answering an open question
+   hours later with "@Name ..." / "Hi Name"). Ties go to the most recent topic.
+   A loose message that is a **thread root** (`rootNew`, default on) gets no time or
+   same-person score: it starts a topic unless it names the topic's last speaker.
+   Join the best topic if `fit >= th`, else start a new topic.
+   Defaults (fitted Dec 2026 on six hand-sorted real rooms, see below): T 5 min, wP 0.25,
+   wM 0.40, th 0.30, mW 8 h, rootNew on. In effect: plain timing joins within ~9 min, same
+   person within ~20 min. T = 0 means auto (3 x median loose gap, clamped 5-120 min); auto
+   was the old default and over-merges threaded rooms (few loose messages -> T hits 2 h).
+   Edits (`m.replace`) update the original's body; reactions/redactions ignored.
+Every message carries a `why` label shown in the UI. Known failure modes (visible in the
+sample data): a reply 20 min later just above T splits off; a later message on the same
+subject with no link/people overlap ("Ticino update…") starts a new topic → that's what
+text similarity would fix.
+
+Planned: when the user writes in a topic, send it as a Matrix **thread reply** to the
+topic's first message, so the structure becomes explicit for everyone (Element shows a
+thread). Corrections: move message, split, merge, rename, resolve — stored privately and
+usable to tune weights.
+
+### Tuning result (9 Dec 2026)
+
+Six rooms (~1080 messages: office chat, 4-person dev room, EPFL IT chat, weekly picks, two
+Co-op Cloud rooms) were exported with text and sorted by hand by Claude (labels in
+`shapes/*.labels.json`, not reviewed by the owner yet). Mean pairwise F1: old defaults
+0.67, owner's hand-set sliders (T 35, wP .15, wM .45) 0.78, new defaults 0.84; best
+grid point 0.86 needs mention-alone joins switched off, which breaks the owner's MSC4140
+example (answer 7 h later), so it was not taken. T and th trade off against each other
+(only the resulting windows matter). Tried and dropped: "sender was addressed anywhere in
+the topic" reaching back hours (no gain). Remaining errors are topic switches within 1-5
+minutes and answers after 10-60 minutes with no name or link: timing cannot separate
+those, so the next gain has to come from text similarity (next step 5).
+
+### Bench technicals
+
+- `bench/sdk.js` is matrix-js-sdk bundled with esbuild from `bench/sdk-entry.js`
+  (`npm install && npm run build`). The crypto WASM is loaded from `./pkg/…wasm` relative to
+  sdk.js (`new URL(..., import.meta.url)`), so keep `pkg/` next to `sdk.js`.
+- Client created with `threadSupport: false` so thread events stay in the main timeline
+  (flat list for grouping).
+- `lib/purify.js` is DOMPurify bundled from `lib/purify-entry.js` by the same `npm run build`. `initRustCrypto()` uses IndexedDB; the session (hs, token, user,
+  device) is in localStorage `mxbench.session` so the device and its crypto store persist.
+- Unlock flow: `decodeRecoveryKey` → `getSecretStorageKey` callback →
+  `bootstrapCrossSigning({})` (also verifies the new device) →
+  `loadSessionBackupPrivateKeyFromSecretStorage()` → `checkKeyBackupAndEnable()` →
+  `restoreKeyBackup()`. The key is held in memory only during unlock.
+- History: `paginateEventTimeline` backwards in steps of 100 until `depth` messages.
+- Read-only; signs in as device "Topic test bench"; Disconnect logs the device out.
+
+### Tested so far
+
+In the cloud session, against a local Synapse (`test/start-synapse.sh` + `npm run seed`):
+fresh device logs in, sees "still encrypted", unlocks with the recovery key printed by the
+seed script, decrypts the encrypted DM and group room, threads and replies link correctly.
+NOT yet tested: the owner's real homeserver (it uses SSO), and grouping on real timing
+(seeded messages are all within one minute; Synapse can't backdate).
+
+## How to run
+
+```
+npm install              # only needed to rebuild sdk.js or run the seed script
+npm run serve            # python3 -m http.server 8000
+# overview: http://localhost:8000/overview/matrix-overview.html
+# bench:    http://localhost:8000/bench/topic-bench.html
+```
+With devbox (`devbox.json`: nodejs + python): `devbox run serve` (binds 127.0.0.1:8000),
+`devbox run build`, `devbox run seed`, `devbox run synapse`, `devbox run analyze`.
+
+Tuning on real rooms: the bench's "Export shape (no text)" button downloads
+`shape-<dm|room>-<n>-<id>.json` (timestamps, numbered senders, reply/thread links as
+indices, mention/name-hit flags, body length; never text, names or room ids). Put the
+files in `shapes/` (git-ignored); `test/analyze-shape.mjs` runs the shared `group()` over a T / th / wP / wM sweep and prints gap statistics.
+"Export with text" (`text-….json`, also into `shapes/`) adds bodies and display names; the
+owner only uses it on non-sensitive rooms. Claude reads it with
+`node test/analyze-shape.mjs --dump <file>`, sorts the messages into topics by hand, writes
+`<file minus .json>.labels.json` (`{"labels":[topic number per message, null = skip]}`), and
+the script then scores a parameter grid against those labels (pairwise F1).
+
+Browser tests (headless Chrome through `playwright-core`, needs `npm install` and the page
+server running): `devbox run smoke` covers both pages in sample mode; `RK=<recovery key>
+node test/live.mjs` signs in to the local Synapse as alice, unlocks, reads the encrypted
+rooms, checks the two seeded images and the read receipt, sends a topic reply, an answer, an edit and a new topic (and checks their relations
+on the server), reloads (key not asked again), syncs a setting and disconnects. Both passed
+on 9 Dec 2026. The live test needs a **fresh** server (delete `/tmp/synapse-test`, then
+`devbox run synapse` and `devbox run seed`): seeding an already seeded server adds a
+second "Project chat" and replaces the key backup, so the old room no longer decrypts. It
+leaves three messages behind.
+
+Local encrypted test server (`devbox run synapse` does the install into `.venv-synapse`): `pip install matrix-synapse`, `test/start-synapse.sh`,
+`npm run seed` (prints room ids and the recovery key), then connect the bench to
+`http://127.0.0.1:8008` as alice / pass1234.
+
+## Next steps (agreed order)
+
+1. Owner tries the bench on 2–3 real rooms (busy group, quiet group, DM); tune defaults
+   from what feels right and from the stats line.
+2. DONE (9 Dec 2026): topic stack with read-only messages in the overview's message pane,
+   overview moved onto matrix-js-sdk. Not yet tried by the owner on the real homeserver.
+3. DONE (9 Dec 2026): composing in the overview: reply in topic = thread reply, answer to
+   one message, new topic = new root message, editing own messages. Tested on the local
+   Synapse only.
+4. Corrections (move/split/merge/rename/resolve), stored privately in room account data.
+5. Text similarity layer if busy rooms stay tangled.
+6. Longer term: move into a Cinny fork (React + matrix-js-sdk, already handles E2EE,
+   verification, media) rather than growing a client from scratch.
+
+## Background: alternative clients considered
+
+Element (new room list with filters, "Sections" since July 2026), Cinny (space-oriented
+sidebar, threads), Commet, SchildiChat / SchildiChat Next, Nheko, Fractal, NeoChat,
+gomuks, iamb, Mactrix (native macOS). None does topic grouping; Element Web/Desktop has
+the best thread support.
+
+## Conventions
+
+- Pages are single HTML files with inline CSS/JS, no framework (exceptions: the shared
+  grouping module `lib/topics.js`, the SDK bundle `bench/sdk.js` and the sanitizer bundle
+  `lib/purify.js`); light and dark themes via
+  `light-dark()`; escape all server-provided strings (`esc()`); localStorage access wrapped
+  in try/catch.
+- Never store the Security Key. Never send messages from the bench. The overview sends only what the
+  user types in a composer, plus read receipts for the room that is open. Never put a literal
+  `</script>` in the inline script (split the string). HTML from the server goes through
+  `bodyHTML()` (DOMPurify), never straight into `innerHTML`.
