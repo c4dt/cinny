@@ -25,7 +25,8 @@ composer, settings).
   comment, so `git grep -n "trellis \*/\|// trellis" -- src ':!src/app/features/trellis'`
   finds them):
   - `src/app/features/room/RoomView.tsx`: the box around `<RoomTimeline>` is replaced by
-    `<TrellisPane>` (one import, the opening and the closing tag).
+    `<TrellisPane>` (opening and closing tag), and Cinny's composer is only shown when
+    `useTrellisCompose()` says `'room'` (one import, one hook line, one condition).
   - Planned: `src/app/pages/Router.tsx` and `src/app/pages/client/SidebarNav.tsx`, for the
     overview sidebar.
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
@@ -52,10 +53,16 @@ composer, settings).
   the topic stack. They borrow `playwright-core` from `../trellis/node_modules`. Run them
   after an upstream merge. The console errors about URL previews and key backup come from
   the test server, not from Trellis.
-- State on 10 Dec 2026: topic grouping and the read-only topic stack are in (plan steps 1
-  to 3). Cinny's composer below the stack still posts plain messages to the room; sending
-  into a topic as a thread reply, "+ New topic", the overview sidebar, prefs sync to account
-  data and the topic sliders in settings are not ported yet.
+- State on 10 Dec 2026: topic grouping, the topic stack and writing are in (plan steps 1
+  to 3 and 5). The open topic has its own composer (Cinny's `RoomInput` with a thread id,
+  one editor per topic, so drafts are per topic); what is written there is a thread reply
+  to the topic's first message. "+ New topic" hides it and shows Cinny's composer below the
+  pane, which posts a plain message; its event id goes to localStorage
+  `mxov.starts.<user id>`. Not ported yet: the overview sidebar, prefs sync to account data
+  (prefs are in localStorage `mxov.prefs.<user id>` only), the topic sliders in settings.
+  Known gaps: a message being sent shows only once the server has it (the stack does not
+  render Cinny's `OutboxView`); answering a message of another thread from inside a topic
+  uses the topic's thread, not that message's.
 - `topics.ts` is the port of the prototype's `lib/topics.js` (same output on 7,776 parameter
   sets over the sample conversations, 10 Dec 2026). It is now the copy to change; unlike
   the prototype's `group()`, it returns `{topics, Tused}` and does not modify its input.

@@ -85,6 +85,10 @@ export const TopicMessages = style({
   padding: `${config.space.S200} 0`,
 });
 
+export const TopicComposer = style({
+  padding: `${config.space.S200} ${config.space.S300} 0`,
+});
+
 export const Why = style({
   padding: `0 ${config.space.S400} 0 ${toRem(64)}`,
   opacity: config.opacity.P300,
