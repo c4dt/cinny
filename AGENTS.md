@@ -15,13 +15,19 @@ composer, settings).
   `src/app/features/room/thread-view/` to see how Cinny exposes timeline and thread events.
 - Keep Trellis code in new files (suggested: `src/app/features/trellis/`) with as few edits
   to Cinny's own files as possible, so merging upstream `dev` stays cheap.
-- Only `src/app/features/trellis/cinny.ts` (the adapter) may import from `src/client/` or
-  from Cinny's hooks and atoms. The rest of the Trellis code imports from the adapter. After
-  an upstream merge, type errors should then land in that one file.
-- Cinny files edited for Trellis (keep this list complete; each edit carries a `// trellis`
-  comment, so `git grep -n "// trellis"` finds them): none yet. Planned:
-  `src/app/pages/Router.tsx`, `src/app/features/room/RoomView.tsx`,
-  `src/app/pages/client/SidebarNav.tsx`.
+- Only two Trellis files may import from Cinny (`src/client/`, Cinny's hooks, atoms and
+  components): `src/app/features/trellis/cinny.ts` (data: messages, read receipt, prefs)
+  and `cinnyMessages.tsx` (renders one event with Cinny's `Message` components; it follows
+  `renderMatrixEvent()` in `thread-view/TimelineView.tsx`). The rest of the Trellis code
+  imports from those two, plus libraries (react, folds, jotai, vanilla-extract). After an
+  upstream merge, type errors should then land in those two files.
+- Cinny files edited for Trellis (keep this list complete; each edit carries a `trellis`
+  comment, so `git grep -n "trellis \*/\|// trellis" -- src ':!src/app/features/trellis'`
+  finds them):
+  - `src/app/features/room/RoomView.tsx`: the box around `<RoomTimeline>` is replaced by
+    `<TrellisPane>` (one import, the opening and the closing tag).
+  - Planned: `src/app/pages/Router.tsx` and `src/app/pages/client/SidebarNav.tsx`, for the
+    overview sidebar.
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
   `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
   changes them often.
@@ -41,6 +47,15 @@ composer, settings).
   or `npm run lint` (at v5.0.2: 17 type errors, 1 eslint error, 27 unformatted files, none
   in Trellis files); upstream's CI only runs `npm run build`. So do not use those two as a
   gate, and do not fix upstream's findings here.
+- Browser check: `trellis-e2e/seed.mjs` and `trellis-e2e/check.mjs` (see the comments at
+  their top) sign in to the dev server as alice on the prototype's local Synapse and check
+  the topic stack. They borrow `playwright-core` from `../trellis/node_modules`. Run them
+  after an upstream merge. The console errors about URL previews and key backup come from
+  the test server, not from Trellis.
+- State on 10 Dec 2026: topic grouping and the read-only topic stack are in (plan steps 1
+  to 3). Cinny's composer below the stack still posts plain messages to the room; sending
+  into a topic as a thread reply, "+ New topic", the overview sidebar, prefs sync to account
+  data and the topic sliders in settings are not ported yet.
 - `topics.ts` is the port of the prototype's `lib/topics.js` (same output on 7,776 parameter
   sets over the sample conversations, 10 Dec 2026). It is now the copy to change; unlike
   the prototype's `group()`, it returns `{topics, Tused}` and does not modify its input.
@@ -186,6 +201,7 @@ Current design, as requested by the owner:
 ### Grouping algorithm (`group()` in `lib/topics.js`, shared by overview, bench and `test/analyze-shape.mjs`)
 
 For each message in time order:
+
 1. `m.relates_to.rel_type == m.thread` → topic of the thread root.
 2. `m.in_reply_to` → topic of the replied-to message, unless it is older than `rD` days
    (default 7) → new topic ("continues" link planned).
@@ -204,10 +220,10 @@ For each message in time order:
    person within ~20 min. T = 0 means auto (3 x median loose gap, clamped 5-120 min); auto
    was the old default and over-merges threaded rooms (few loose messages -> T hits 2 h).
    Edits (`m.replace`) update the original's body; reactions/redactions ignored.
-Every message carries a `why` label shown in the UI. Known failure modes (visible in the
-sample data): a reply 20 min later just above T splits off; a later message on the same
-subject with no link/people overlap ("Ticino update…") starts a new topic → that's what
-text similarity would fix.
+   Every message carries a `why` label shown in the UI. Known failure modes (visible in the
+   sample data): a reply 20 min later just above T splits off; a later message on the same
+   subject with no link/people overlap ("Ticino update…") starts a new topic → that's what
+   text similarity would fix.
 
 Planned: when the user writes in a topic, send it as a Matrix **thread reply** to the
 topic's first message, so the structure becomes explicit for everyone (Element shows a
@@ -259,6 +275,7 @@ npm run serve            # python3 -m http.server 8000
 # overview: http://localhost:8000/overview/matrix-overview.html
 # bench:    http://localhost:8000/bench/topic-bench.html
 ```
+
 With devbox (`devbox.json`: nodejs + python): `devbox run serve` (binds 127.0.0.1:8000),
 `devbox run build`, `devbox run seed`, `devbox run synapse`, `devbox run analyze`.
 

@@ -26,6 +26,7 @@ import { FollowingMembersPlaceholder } from './components';
 import { useCanMessage } from './hooks/useCanMessage';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useEscToReadRoom } from './hooks/useEscToRead';
+import { TrellisPane } from '../trellis'; // trellis
 
 type RoomViewProps = {
   eventId?: string;
@@ -53,7 +54,7 @@ export function RoomView({ eventId, timeline, threadFocusRef }: RoomViewProps) {
 
   return (
     <Page ref={roomViewRef}>
-      <Box grow="Yes" direction="Column">
+      <TrellisPane timeline={timeline} editor={editor} /* trellis */>
         {timeline && (
           <RoomTimeline
             key={roomId}
@@ -63,7 +64,7 @@ export function RoomView({ eventId, timeline, threadFocusRef }: RoomViewProps) {
             timeline={timeline}
           />
         )}
-      </Box>
+      </TrellisPane>
       <Box shrink="No" direction="Column">
         <div style={{ padding: `0 ${config.space.S400}` }}>
           {replacementRoom ? (
