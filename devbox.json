@@ -11,7 +11,14 @@
       "start": "npm start",
       "build": "npm run build",
       "typecheck": "npm run typecheck",
-      "lint": "npm run lint"
+      "lint": "npm run lint",
+      "test": "node --test \"src/app/features/trellis/*.test.mjs\"",
+      "check": [
+        "node --test \"src/app/features/trellis/*.test.mjs\"",
+        "npx eslint --ext .ts,.tsx src/app/features/trellis",
+        "npx prettier --check src/app/features/trellis",
+        "! npx tsc --noEmit | grep -E \"features/trellis\" || (echo \"type errors in Trellis files\" && exit 1)"
+      ]
     }
   }
 }

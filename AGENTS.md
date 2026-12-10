@@ -31,10 +31,19 @@ composer, settings).
   git fetch upstream
   git switch dev && git merge --ff-only upstream/dev
   git switch trellis && git merge dev
-  npm ci && npm run typecheck && npm run lint && npm run build
+  npm ci && npm run build && devbox run check
   ```
   Merge, do not rebase. Install with `npm ci`, not `npm install`, so `package-lock.json`
   stays as upstream has it.
+- Checks: `devbox run check` runs the Trellis tests (`node --test`, no test framework;
+  test files are `*.test.mjs` next to the code) and then eslint, prettier and the type
+  check for the Trellis folder only. Upstream's own code does not pass `npm run typecheck`
+  or `npm run lint` (at v5.0.2: 17 type errors, 1 eslint error, 27 unformatted files, none
+  in Trellis files); upstream's CI only runs `npm run build`. So do not use those two as a
+  gate, and do not fix upstream's findings here.
+- `topics.ts` is the port of the prototype's `lib/topics.js` (same output on 7,776 parameter
+  sets over the sample conversations, 10 Dec 2026). It is now the copy to change; unlike
+  the prototype's `group()`, it returns `{topics, Tused}` and does not modify its input.
 - Use git here, not jj. Node version comes from `devbox.json` (matches `.node-version`).
 - Licence is AGPL-3.0-only.
 
