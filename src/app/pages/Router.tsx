@@ -53,6 +53,7 @@ import { SidebarNav } from './client/SidebarNav';
 import { PageRoot } from '../components/page';
 import { ScreenSize } from '../hooks/useScreenSize';
 import { MobileFriendlyPageNav, MobileFriendlyClientNav } from './MobileFriendly';
+import { TrellisOverview, trellisRoute } from '../features/trellis'; // trellis
 import { ClientInitStorageAtom } from './client/ClientInitStorageAtom';
 import { ClientNonUIFeatures } from './client/ClientNonUIFeatures';
 import { AuthRouteThemeManager } from './ThemeManager';
@@ -117,6 +118,7 @@ export const createRouter = (clientConfig: ClientConfig, screenSize: ScreenSize)
             </ClientInitStorageAtom>
           }
         >
+          {trellisRoute(<TrellisOverview />, mobile) /* trellis */}
           <Route
             path={HOME_PATH}
             element={

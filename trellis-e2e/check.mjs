@@ -11,7 +11,7 @@
 // Screenshots go to the folder named in OUT (default: the system's temp folder).
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { api, login, seedRoom } from './seed.mjs';
+import { api, login, seedRoom, seedSpace } from './seed.mjs';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(
   fileURLToPath(new URL('../../trellis/package.json', import.meta.url))
@@ -25,6 +25,12 @@ const expect = (ok, what) => {
 };
 const ROOM = process.env.ROOM || (await seedRoom());
 console.log('room', ROOM);
+const { space: SPACE, sub: SUB, subRoom: SUB_ROOM } = await seedSpace(ROOM);
+const ME = '@alice:localhost';
+const PREFS = `/user/${encodeURIComponent(ME)}/account_data/app.matrix-overview.prefs`;
+const token = await login('alice');
+/* start from default prefs, whatever an earlier run left in the account */
+await api(token, 'PUT', PREFS, {});
 const exe = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } });
@@ -41,8 +47,76 @@ await p.getByRole('button', { name: 'Login' }).click();
 await p.waitForTimeout(9000);
 await p.screenshot({ path: S + '/after-login.png' });
 console.log('url after login', p.url());
-await p.goto('http://127.0.0.1:8080/home/' + encodeURIComponent(ROOM) + '/');
-await p.waitForTimeout(7000);
+
+// ---- the overview sidebar ----
+await p.goto('http://127.0.0.1:8080/trellis/');
+await p.waitForTimeout(5000);
+await p.screenshot({ path: S + '/overview.png' });
+const row = (roomId, sectionId) =>
+  p.locator(`[data-room-id="${roomId}"][data-section-id="${sectionId}"]`);
+const header = (sectionId) => p.locator(`[data-section="${sectionId}"]`);
+expect(
+  (await header(SPACE).count()) === 1 && (await header(SUB).count()) === 1,
+  'the space and its sub-space have a header each'
+);
+expect((await row(ROOM, SPACE).count()) === 1, 'the room is listed under its space');
+expect(
+  (await row(SUB_ROOM, SUB).count()) === 1,
+  "the sub-space's room is listed under the sub-space"
+);
+expect(
+  (await p.locator(`[data-room-id="${ROOM}"]`).count()) === 1,
+  'the room is not also under "Other rooms"'
+);
+const dm = p.locator('[data-section-id="__dm"]').first();
+const DM = await dm.getAttribute('data-room-id');
+expect(!!DM, 'a DM that is in no space is under "Direct messages"');
+
+await row(ROOM, SPACE)
+  .getByRole('button', { name: /^Options for/ })
+  .click();
+await p.getByRole('button', { name: /^Pin/ }).click();
+await p.waitForTimeout(300);
+expect(
+  (await row(ROOM, SPACE).locator('[aria-label="pinned"]').count()) === 1,
+  'Pin marks the room as pinned'
+);
+
+await dm.getByRole('button', { name: /^Options for/ }).click();
+await p.getByRole('menuitemcheckbox', { name: /^Lab / }).last().click();
+await p.keyboard.press('Escape');
+await p.waitForTimeout(300);
+expect(
+  (await row(DM, SPACE).count()) === 1 && (await row(DM, '__dm').count()) === 0,
+  '"Show in spaces" files the DM under the space and takes it out of "Direct messages"'
+);
+await p.screenshot({ path: S + '/overview-filed.png' });
+
+await header(SUB).getByRole('button', { expanded: true }).first().click();
+await p.waitForTimeout(300);
+expect((await row(SUB_ROOM, SUB).count()) === 0, 'collapsing a sub-space hides its rooms');
+
+await p.waitForTimeout(2500);
+const stored = await api(token, 'GET', PREFS);
+expect(
+  stored.pins?.includes(ROOM) &&
+    stored.extra?.[DM]?.includes(SPACE) &&
+    stored.collapsed?.includes(SUB),
+  'pins, extra spaces and collapsed sections are written to account data'
+);
+
+await row(ROOM, SPACE).locator('button').first().click();
+await p.waitForTimeout(6000);
+expect(
+  decodeURIComponent(p.url()).includes('/trellis/' + ROOM),
+  'clicking the room opens it beside the overview'
+);
+expect(
+  (await row(ROOM, SPACE).getAttribute('data-selected')) === 'true',
+  'the open room is marked in the overview'
+);
+
+// ---- the topic stack ----
 await p.screenshot({ path: S + '/room-stack.png' });
 const topics = await p.locator('section[data-topic-id]').evaluateAll((els) =>
   els.map((e) => ({
@@ -85,7 +159,6 @@ await p.waitForTimeout(1000);
 expect((await p.locator('section[data-topic-id]').count()) === 3, 'Topics brings the stack back');
 
 // ---- writing ----
-const token = await login('alice');
 const latest = async (n) =>
   (
     await api(token, 'GET', `/rooms/${encodeURIComponent(ROOM)}/messages?dir=b&limit=${n}`)
@@ -165,6 +238,11 @@ await p.waitForTimeout(6000);
 expect(
   (await p.locator('section[data-topic-id]').count()) === 4,
   'after a reload there are still 4 topics'
+);
+expect(
+  (await row(DM, SPACE).count()) === 1 &&
+    (await row(ROOM, SPACE).locator('[aria-label="pinned"]').count()) === 1,
+  'and the overview still has the pin and the filed DM'
 );
 await api(token, 'POST', '/logout', {});
 console.log('screenshots in ' + S);

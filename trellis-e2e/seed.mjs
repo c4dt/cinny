@@ -90,6 +90,38 @@ export async function seedRoom() {
   return room;
 }
 
+/**
+ * Puts the room into a new space that also has a sub-space with one room of its own.
+ * Returns the ids of the space, the sub-space and the sub-space's room.
+ */
+export async function seedSpace(roomId) {
+  const token = await login('alice');
+  const stamp = new Date().toISOString().slice(11, 19);
+  const create = async (name, isSpace) =>
+    (
+      await api(token, 'POST', '/createRoom', {
+        name,
+        preset: 'private_chat',
+        ...(isSpace ? { creation_content: { type: 'm.space' } } : {}),
+      })
+    ).room_id;
+  const addChild = (parent, child) =>
+    api(
+      token,
+      'PUT',
+      `/rooms/${encodeURIComponent(parent)}/state/m.space.child/${encodeURIComponent(child)}`,
+      { via: ['localhost'] }
+    );
+  const space = await create(`Lab ${stamp}`, true);
+  const sub = await create(`Reading group ${stamp}`, true);
+  const subRoom = await create('weekly paper', false);
+  await addChild(space, roomId);
+  await addChild(space, sub);
+  await addChild(sub, subRoom);
+  await api(token, 'POST', '/logout', {});
+  return { space, sub, subRoom };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(JSON.stringify({ room: await seedRoom() }));
 }
