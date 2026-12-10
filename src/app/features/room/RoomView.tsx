@@ -26,7 +26,7 @@ import { FollowingMembersPlaceholder } from './components';
 import { useCanMessage } from './hooks/useCanMessage';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { useEscToReadRoom } from './hooks/useEscToRead';
-import { TrellisPane } from '../trellis'; // trellis
+import { TrellisPane, useTrellisCompose } from '../trellis'; // trellis
 
 type RoomViewProps = {
   eventId?: string;
@@ -47,6 +47,7 @@ export function RoomView({ eventId, timeline, threadFocusRef }: RoomViewProps) {
   const replacementRoom = roomToReplacement.get(roomId);
 
   const canMessage = useCanMessage();
+  const trellisCompose = useTrellisCompose(); // trellis
   useEditorAutoFocus(editor, threadFocusRef, false);
 
   const markAsRead = useMarkAsRead(roomId);
@@ -54,7 +55,7 @@ export function RoomView({ eventId, timeline, threadFocusRef }: RoomViewProps) {
 
   return (
     <Page ref={roomViewRef}>
-      <TrellisPane timeline={timeline} editor={editor} /* trellis */>
+      <TrellisPane timeline={timeline} focusRef={threadFocusRef} /* trellis */>
         {timeline && (
           <RoomTimeline
             key={roomId}
@@ -71,7 +72,7 @@ export function RoomView({ eventId, timeline, threadFocusRef }: RoomViewProps) {
             <RoomTombstone roomId={roomId} replacementRoomId={replacementRoom} />
           ) : (
             <>
-              {canMessage && (
+              {canMessage && trellisCompose === 'room' /* trellis */ && (
                 <RoomInput editor={editor} fileDropContainerRef={roomViewRef} ref={roomInputRef} />
               )}
               {!canMessage && (

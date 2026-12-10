@@ -7,10 +7,17 @@ and the message menu behave as in Cinny. The wiring follows renderMatrixEvent() 
 src/app/features/room/thread-view/TimelineView.tsx; compare with that file when an upstream
 merge breaks this one.
 */
-import React, { ReactNode, useCallback, useState } from 'react';
+import React, {
+  MutableRefObject,
+  ReactNode,
+  RefObject,
+  useCallback,
+  useEffect,
+  useState,
+} from 'react';
 import { ReactEditor } from 'slate-react';
 import { Editor } from 'slate';
-import { config } from 'folds';
+import { Text, config } from 'folds';
 import { Reply, RedactedContent } from '../../components/message';
 import { fallbackReply, getLatestEditEvent, getReplyId } from '../../utils/room';
 import { useSettings } from '../../state/hooks/settings';
@@ -45,10 +52,62 @@ import { useMessageParserOptions } from '../../hooks/useMessageParserOptions';
 import { MessageContent } from '../../components/MessageContent';
 import { MessageEditor } from '../room/message/MessageEditor';
 import { useSendReaction } from '../room/hooks/useSendReaction';
+import { useEditor } from '../../components/editor';
+import { RoomInput } from '../room/RoomInput';
+import { RoomInputPlaceholder } from '../room/RoomInputPlaceholder';
+import { useCanMessage } from '../room/hooks/useCanMessage';
+import { useEditorAutoFocus } from '../room/hooks/useEditorAutoFocus';
 import type { TrellisEvent, TrellisTimeline } from './cinny';
 
-/** The composer's editor (Slate), as Cinny creates it in RoomView. */
+/** A composer's editor (Slate). */
 export type TrellisEditor = Editor;
+
+/** A new editor for a topic's composer. It lives as long as the calling component. */
+export const useTopicEditor = (): TrellisEditor => useEditor();
+
+/**
+ * Cinny's RoomView shares one flag with its thread view to decide which composer gets the
+ * keys when the user just starts typing. While the calling component is mounted, the flag
+ * says "not the room's composer".
+ */
+export type TrellisFocusRef = MutableRefObject<boolean>;
+
+type TopicComposerProps = {
+  editor: TrellisEditor;
+  /** The thread the messages go to: the topic's first message, or the thread that is in. */
+  threadId: string;
+  /** Files dropped on this element are attached. */
+  containerRef: RefObject<HTMLElement>;
+  focusRef: TrellisFocusRef;
+};
+
+/** Cinny's composer, sending into a thread. Typing anywhere on the page focuses it. */
+export function TopicComposer({ editor, threadId, containerRef, focusRef }: TopicComposerProps) {
+  const canMessage = useCanMessage();
+
+  useEffect(() => {
+    // eslint-disable-next-line no-param-reassign
+    focusRef.current = true;
+    return () => {
+      // eslint-disable-next-line no-param-reassign
+      focusRef.current = false;
+    };
+  }, [focusRef]);
+  useEditorAutoFocus(editor, focusRef, true);
+
+  if (!canMessage) {
+    return (
+      <RoomInputPlaceholder
+        style={{ padding: config.space.S200 }}
+        alignItems="Center"
+        justifyContent="Center"
+      >
+        <Text align="Center">You do not have permission to post in this room</Text>
+      </RoomInputPlaceholder>
+    );
+  }
+  return <RoomInput editor={editor} fileDropContainerRef={containerRef} threadId={threadId} />;
+}
 
 export type MessageRenderer = {
   /**
@@ -60,12 +119,15 @@ export type MessageRenderer = {
 };
 
 /**
+ * @param editor the composer that "reply" and "edit last message" belong to.
+ * @param threadId the thread that composer sends to.
  * @param onOpenEvent called with an event id when the user clicks the quoted message above
  * a reply.
  */
 export function useMessageRenderer(
   timeline: TrellisTimeline,
   editor: TrellisEditor,
+  threadId: string,
   onOpenEvent: (eventId: string) => void
 ): MessageRenderer {
   const ct = useClient();
@@ -126,7 +188,7 @@ export function useMessageRenderer(
 
   const handleUserClick = useUserClickHandler();
   const handleUsernameClick = useUsernameClickHandler(editor);
-  const [replyDraft, handleReplyClick] = useReplyClickHandler(editor);
+  const [replyDraft, handleReplyClick] = useReplyClickHandler(editor, threadId);
   const { reactionSender, handleAddReaction } = useSendReaction(reactions, redacted);
 
   const handleEdit = useCallback(

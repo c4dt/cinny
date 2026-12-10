@@ -23,9 +23,16 @@ import {
   useMyUserId,
   useReadUpToTs,
   useRoomMessages,
+  useSetComposeTarget,
+  useTopicStarts,
   useTrellisPrefs,
 } from './cinny';
-import { TrellisEditor, useMessageRenderer } from './cinnyMessages';
+import {
+  TopicComposer,
+  TrellisFocusRef,
+  useMessageRenderer,
+  useTopicEditor,
+} from './cinnyMessages';
 import { group, Topic } from './topics';
 import { ViewBar } from './ViewBar';
 import * as css from './TopicStack.css';
@@ -56,17 +63,99 @@ function peopleOf(topic: Topic<TrellisMessage>, names: Record<string, string>): 
   return people.slice(0, 3).join(', ') + more;
 }
 
-type TopicStackProps = {
+/* A message written in a topic is a thread reply to the topic's first message. If that
+   message is itself in a thread (whose start is not loaded), that thread is used. */
+function threadIdOf(topic: Topic<TrellisMessage>): string {
+  const first = topic.msgs[0];
+  return first.rel.rel_type === 'm.thread' && first.rel.event_id ? first.rel.event_id : first.id;
+}
+
+type OpenTopicProps = {
   timeline: TrellisTimeline;
-  editor: TrellisEditor;
+  topic: Topic<TrellisMessage>;
+  threadId: string;
+  /** Show the topic's composer. */
+  composing: boolean;
+  highlightId?: string;
+  showWhy: boolean;
+  focusRef: TrellisFocusRef;
+  onOpenEvent: (eventId: string) => void;
 };
 
-export function TopicStack({ timeline, editor }: TopicStackProps) {
+/* The messages of the open topic and its composer. Mounted once per thread id, so each
+   topic has its own editor and its own draft. */
+function OpenTopic({
+  timeline,
+  topic,
+  threadId,
+  composing,
+  highlightId,
+  showWhy,
+  focusRef,
+  onOpenEvent,
+}: OpenTopicProps) {
+  const editor = useTopicEditor();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const renderer = useMessageRenderer(timeline, editor, threadId, onOpenEvent);
+
+  return (
+    <div ref={containerRef} className={css.TopicMessages}>
+      {topic.msgs.map((m, i) => {
+        const prev = topic.msgs[i - 1];
+        const newDay = !prev || !sameDay(prev.ts, m.ts);
+        const collapse =
+          !!prev && !newDay && prev.sender === m.sender && m.ts - prev.ts < COLLAPSE_WITHIN;
+        return (
+          <Fragment key={m.id}>
+            {newDay && renderer.dayDivider(m.ts)}
+            {renderer.message(m.event, collapse, m.id === highlightId)}
+            {showWhy && (
+              <Text className={css.Why} size="T200">
+                {m.why}
+              </Text>
+            )}
+          </Fragment>
+        );
+      })}
+      {composing && (
+        <div className={css.TopicComposer}>
+          <TopicComposer
+            editor={editor}
+            threadId={threadId}
+            containerRef={containerRef}
+            focusRef={focusRef}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+type TopicStackProps = {
+  timeline: TrellisTimeline;
+  focusRef: TrellisFocusRef;
+};
+
+export function TopicStack({ timeline, focusRef }: TopicStackProps) {
   const [prefs] = useTrellisPrefs();
   const me = useMyUserId();
-  const { msgs, names, undecrypted, atStart, loadingOlder, loadOlder } = useRoomMessages(
-    timeline,
-    prefs.topics.depth
+  const {
+    msgs: loaded,
+    names,
+    undecrypted,
+    atStart,
+    loadingOlder,
+    loadOlder,
+  } = useRoomMessages(timeline, prefs.topics.depth);
+
+  /* messages the user posted with "+ New topic" start a topic, whatever the timing says */
+  const [starts, addStarts] = useTopicStarts();
+  const msgs = useMemo(
+    () =>
+      loaded.some((m) => starts.has(m.id))
+        ? loaded.map((m) => (starts.has(m.id) ? { ...m, start: true } : m))
+        : loaded,
+    [loaded, starts]
   );
 
   /* unread marks are counted against the read receipt as it was when the room was opened,
@@ -120,6 +209,8 @@ export function TopicStack({ timeline, editor }: TopicStackProps) {
       if (stick.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(content);
+    /* the pane itself shrinks when Cinny's composer appears below it */
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
@@ -166,7 +257,28 @@ export function TopicStack({ timeline, editor }: TopicStackProps) {
     [topicOfMessage]
   );
 
-  const renderer = useMessageRenderer(timeline, editor, handleOpenEvent);
+  /* ---- writing ---- */
+  /* "+ New topic": Cinny's composer below the pane takes the next message, as a plain
+     message. Holds the timestamp of the latest message at the moment of the click. */
+  const [newTopicSince, setNewTopicSince] = useState<number>();
+  const composingNew = newTopicSince !== undefined;
+  useEffect(() => {
+    if (newTopicSince === undefined) return;
+    const mine = msgs.filter(
+      (m) => m.sender === me && m.ts > newTopicSince && !m.rel.rel_type && !m.rel['m.in_reply_to']
+    );
+    if (mine.length === 0) return;
+    addStarts(mine.map((m) => m.id));
+    setNewTopicSince(undefined);
+    setOpenAnchor(undefined);
+  }, [msgs, newTopicSince, me, addStarts]);
+
+  const emptyRoom = msgs.length === 0 && atStart;
+  const composeTarget = composingNew || emptyRoom ? 'room' : 'topic';
+  const setComposeTarget = useSetComposeTarget();
+  useEffect(() => setComposeTarget(composeTarget), [composeTarget, setComposeTarget]);
+  /* back to the default when the stack goes away */
+  useEffect(() => () => setComposeTarget('topic'), [setComposeTarget]);
 
   /* read receipt: when the room is opened, and for messages arriving while it is visible */
   const markRead = useMarkRoomRead();
@@ -187,25 +299,6 @@ export function TopicStack({ timeline, editor }: TopicStackProps) {
     summary = `${msgs.length} messages in ${topics.length} topics`;
     if (undecrypted > 0) summary += ` · ${undecrypted} not decrypted`;
   }
-
-  const renderMessages = (topic: Topic<TrellisMessage>) =>
-    topic.msgs.map((m, i) => {
-      const prev = topic.msgs[i - 1];
-      const newDay = !prev || !sameDay(prev.ts, m.ts);
-      const collapse =
-        !!prev && !newDay && prev.sender === m.sender && m.ts - prev.ts < COLLAPSE_WITHIN;
-      return (
-        <Fragment key={m.id}>
-          {newDay && renderer.dayDivider(m.ts)}
-          {renderer.message(m.event, collapse, m.id === highlightId)}
-          {prefs.topics.why && (
-            <Text className={css.Why} size="T200">
-              {m.why}
-            </Text>
-          )}
-        </Fragment>
-      );
-    });
 
   return (
     <>
@@ -273,10 +366,46 @@ export function TopicStack({ timeline, editor }: TopicStackProps) {
                     {topic.msgs.length} · {peopleOf(topic, names)} · {ago(topic.last, now)}
                   </Text>
                 </button>
-                {isOpen && <div className={css.TopicMessages}>{renderMessages(topic)}</div>}
+                {isOpen && (
+                  <OpenTopic
+                    key={threadIdOf(topic)}
+                    timeline={timeline}
+                    topic={topic}
+                    threadId={threadIdOf(topic)}
+                    composing={!composingNew}
+                    highlightId={highlightId}
+                    showWhy={prefs.topics.why}
+                    focusRef={focusRef}
+                    onOpenEvent={handleOpenEvent}
+                  />
+                )}
               </section>
             );
           })}
+          {msgs.length > 0 && (
+            <Text size="T200">
+              {composingNew ? (
+                <>
+                  New topic: write its first message below.{' '}
+                  <button
+                    className={css.LinkButton}
+                    type="button"
+                    onClick={() => setNewTopicSince(undefined)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  className={css.LinkButton}
+                  type="button"
+                  onClick={() => setNewTopicSince(msgs[msgs.length - 1].ts)}
+                >
+                  + New topic
+                </button>
+              )}
+            </Text>
+          )}
         </div>
       </Scroll>
     </>

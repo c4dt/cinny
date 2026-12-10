@@ -7,7 +7,7 @@ This file and cinnyMessages.tsx are the only Trellis files that import from Cinn
 from here. When an upstream merge changes a Cinny API, the fix belongs in these two files.
 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
 import { Timeline } from '../../../client/room';
 import {
@@ -24,6 +24,7 @@ import { useUserReadReceipt } from '../../hooks/useReadReceipt';
 import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { getLatestEditEvent } from '../../utils/room';
 import { useTimelineBatch, useTimelineRelations } from '../room/hooks/useTimeline';
+import { ComposeTarget, composeTargetAtomFor, topicStartsAtomFor } from './compose';
 import { prefsAtomFor } from './prefs';
 import { TopicMessage, TopicRelation } from './topics';
 
@@ -210,6 +211,33 @@ export function useRoomMessages(timeline: TrellisTimeline, depth: number): RoomM
   }, [atStart, loadingOlder, loaded, depth, loadOlder]);
 
   return { msgs, names, undecrypted, atStart, loadingOlder, loadOlder };
+}
+
+/**
+ * Where the next message goes in this room. For Cinny's RoomView: it shows its own composer
+ * only for 'room'.
+ */
+export function useTrellisCompose(): ComposeTarget {
+  const ct = useClient();
+  const target = useAtomValue(composeTargetAtomFor(useRoom()));
+  const { view } = useAtomValue(prefsAtomFor(ct.session.userId)).topics;
+  return view === 'stack' ? target : 'room';
+}
+
+export function useSetComposeTarget(): (target: ComposeTarget) => void {
+  return useSetAtom(composeTargetAtomFor(useRoom()));
+}
+
+/** Ids of the messages the user posted as a new topic, and a function to add some. */
+export function useTopicStarts(): [Set<string>, (ids: string[]) => void] {
+  const ct = useClient();
+  const [list, setList] = useAtom(topicStartsAtomFor(ct.session.userId));
+  const starts = useMemo(() => new Set(list), [list]);
+  const add = useCallback(
+    (ids: string[]) => setList((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]),
+    [setList]
+  );
+  return [starts, add];
 }
 
 /** The user's Trellis preferences, with a setter that also stores them. */
