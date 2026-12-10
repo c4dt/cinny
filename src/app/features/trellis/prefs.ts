@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 Same shape as the prototype's prefs object, so what is stored in the account data type
 `app.matrix-overview.prefs` keeps working. No Cinny imports here.
 */
-import { atom, PrimitiveAtom } from 'jotai';
+import { atom, PrimitiveAtom, WritableAtom } from 'jotai';
 import { DEFAULTS, TopicParams } from './topics';
 
 export const PREFS_ACCOUNT_DATA_TYPE = 'app.matrix-overview.prefs';
@@ -96,22 +96,45 @@ function writeStored(userId: string, prefs: TrellisPrefs) {
   }
 }
 
-const atoms = new Map<string, PrimitiveAtom<TrellisPrefs>>();
+type Entry = {
+  /** Read: the prefs. Write: a change by the user; stored and pushed to the account. */
+  prefs: PrimitiveAtom<TrellisPrefs>;
+  /** Write only: prefs that came from the account; stored, but not pushed back. */
+  remote: WritableAtom<null, [TrellisPrefs], void>;
+};
+const entries = new Map<string, Entry>();
 
-/** One prefs atom per signed-in user, kept in localStorage. */
-export function prefsAtomFor(userId: string): PrimitiveAtom<TrellisPrefs> {
-  let prefsAtom = atoms.get(userId);
-  if (!prefsAtom) {
+/* per user: called with the new prefs after each change by the user (see cinnyOverview.tsx) */
+const pushers = new Map<string, (prefs: TrellisPrefs) => void>();
+export function setPrefsPusher(userId: string, pusher?: (prefs: TrellisPrefs) => void) {
+  if (pusher) pushers.set(userId, pusher);
+  else pushers.delete(userId);
+}
+
+function entryFor(userId: string): Entry {
+  let entry = entries.get(userId);
+  if (!entry) {
     const base = atom(readStored(userId));
-    prefsAtom = atom(
+    const prefs = atom(
       (get) => get(base),
       (get, set, update) => {
         const next = typeof update === 'function' ? update(get(base)) : update;
         set(base, next);
         writeStored(userId, next);
+        pushers.get(userId)?.(next);
       }
     ) as PrimitiveAtom<TrellisPrefs>;
-    atoms.set(userId, prefsAtom);
+    const remote = atom(null, (get, set, next: TrellisPrefs) => {
+      set(base, next);
+      writeStored(userId, next);
+    });
+    entry = { prefs, remote };
+    entries.set(userId, entry);
   }
-  return prefsAtom;
+  return entry;
 }
+
+/** One prefs atom per signed-in user, kept in localStorage. */
+export const prefsAtomFor = (userId: string) => entryFor(userId).prefs;
+/** Its counterpart for prefs arriving from account data. */
+export const remotePrefsAtomFor = (userId: string) => entryFor(userId).remote;

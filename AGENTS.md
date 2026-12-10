@@ -15,20 +15,24 @@ composer, settings).
   `src/app/features/room/thread-view/` to see how Cinny exposes timeline and thread events.
 - Keep Trellis code in new files (suggested: `src/app/features/trellis/`) with as few edits
   to Cinny's own files as possible, so merging upstream `dev` stays cheap.
-- Only two Trellis files may import from Cinny (`src/client/`, Cinny's hooks, atoms and
-  components): `src/app/features/trellis/cinny.ts` (data: messages, read receipt, prefs)
-  and `cinnyMessages.tsx` (renders one event with Cinny's `Message` components; it follows
-  `renderMatrixEvent()` in `thread-view/TimelineView.tsx`). The rest of the Trellis code
-  imports from those two, plus libraries (react, folds, jotai, vanilla-extract). After an
-  upstream merge, type errors should then land in those two files.
+- Only three Trellis files may import from Cinny (`src/client/`, Cinny's hooks, atoms and
+  components), all in `src/app/features/trellis/`: `cinny.ts` (messages, read receipt,
+  prefs, compose target), `cinnyMessages.tsx` (renders one event with Cinny's `Message`
+  components and wraps Cinny's composer; it follows `renderMatrixEvent()` in
+  `thread-view/TimelineView.tsx`) and `cinnyOverview.tsx` (room list, routes, sidebar tab,
+  account data). The rest of the Trellis code imports from those three, plus libraries
+  (react, react-router, folds, jotai, vanilla-extract, focus-trap-react). After an upstream
+  merge, type errors should then land in those three files.
 - Cinny files edited for Trellis (keep this list complete; each edit carries a `trellis`
   comment, so `git grep -n "trellis \*/\|// trellis" -- src ':!src/app/features/trellis'`
   finds them):
   - `src/app/features/room/RoomView.tsx`: the box around `<RoomTimeline>` is replaced by
     `<TrellisPane>` (opening and closing tag), and Cinny's composer is only shown when
     `useTrellisCompose()` says `'room'` (one import, one hook line, one condition).
-  - Planned: `src/app/pages/Router.tsx` and `src/app/pages/client/SidebarNav.tsx`, for the
-    overview sidebar.
+  - `src/app/pages/Router.tsx`: one import and one line, `trellisRoute(...)`, before the
+    Home route. It adds `/trellis/` and `/trellis/<room>/`.
+  - `src/app/pages/client/SidebarNav.tsx`: one import and `<TrellisTab />` above the Home
+    tab.
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
   `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
   changes them often.
@@ -53,16 +57,28 @@ composer, settings).
   the topic stack. They borrow `playwright-core` from `../trellis/node_modules`. Run them
   after an upstream merge. The console errors about URL previews and key backup come from
   the test server, not from Trellis.
-- State on 10 Dec 2026: topic grouping, the topic stack and writing are in (plan steps 1
-  to 3 and 5). The open topic has its own composer (Cinny's `RoomInput` with a thread id,
-  one editor per topic, so drafts are per topic); what is written there is a thread reply
-  to the topic's first message. "+ New topic" hides it and shows Cinny's composer below the
-  pane, which posts a plain message; its event id goes to localStorage
-  `mxov.starts.<user id>`. Not ported yet: the overview sidebar, prefs sync to account data
-  (prefs are in localStorage `mxov.prefs.<user id>` only), the topic sliders in settings.
-  Known gaps: a message being sent shows only once the server has it (the stack does not
-  render Cinny's `OutboxView`); answering a message of another thread from inside a topic
-  uses the topic's thread, not that message's.
+- State on 10 Dec 2026: all five steps of the plan are in.
+  - Topic stack and writing: the open topic has its own composer (Cinny's `RoomInput` with
+    a thread id, one editor per topic, so drafts are per topic); what is written there is a
+    thread reply to the topic's first message. "+ New topic" hides it and shows Cinny's
+    composer below the pane, which posts a plain message; its event id goes to localStorage
+    `mxov.starts.<user id>`.
+  - Overview sidebar at `/trellis/` (the first tab in Cinny's icon sidebar):
+    `sidebarModel.ts` is the port of the prototype's `model()` and `pick()`, with one
+    change: spaces that contain each other in a circle are still shown. Row menu: pin, "Show
+    in spaces". Space menu: move up, down, to top.
+  - Prefs are in localStorage `mxov.prefs.<user id>` and synced with account data
+    `app.matrix-overview.prefs` (what the account holds wins when it changes; local changes
+    are written back after 1.5 s).
+  - Not ported: dragging spaces to reorder them, the budget and topic sliders (the values
+    can only be changed in account data for now), the "why" switch, sample mode, the "Open
+    in Element" link.
+  - Known gaps: a message being sent shows only once the server has it (the stack does not
+    render Cinny's `OutboxView`); answering a message of another thread from inside a topic
+    uses the topic's thread, not that message's; Cinny's own links to a room (search,
+    notifications, its Home/Direct/Space lists) open it in Cinny's layout, not beside the
+    overview, though the pane there is the topic stack too; a room listed in two sections
+    is marked as open in both.
 - `topics.ts` is the port of the prototype's `lib/topics.js` (same output on 7,776 parameter
   sets over the sample conversations, 10 Dec 2026). It is now the copy to change; unlike
   the prototype's `group()`, it returns `{topics, Tused}` and does not modify its input.

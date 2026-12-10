@@ -27,6 +27,7 @@ import {
   SearchTab,
 } from './sidebar';
 import { CreateTab } from './sidebar/CreateTab';
+import { TrellisTab } from '../../features/trellis'; // trellis
 
 export function SidebarNav() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -37,6 +38,7 @@ export function SidebarNav() {
         scrollable={
           <Scroll ref={scrollRef} variant="Background" size="0">
             <SidebarStack>
+              <TrellisTab /* trellis */ />
               <HomeTab />
               <DirectTab />
             </SidebarStack>
