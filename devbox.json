@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/main/.schema/devbox.schema.json",
+  "packages": [
+    "nodejs@24"
+  ],
+  "shell": {
+    "init_hook": [
+      "[ -d node_modules ] || echo 'Run: npm ci   (installs the dependencies)'"
+    ],
+    "scripts": {
+      "start": "npm start",
+      "build": "npm run build",
+      "typecheck": "npm run typecheck",
+      "lint": "npm run lint"
+    }
+  }
+}
