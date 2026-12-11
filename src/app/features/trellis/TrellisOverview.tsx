@@ -111,12 +111,15 @@ export function TrellisOverview() {
     evt.currentTarget.getBoundingClientRect();
 
   /* ---- rows ---- */
-  const renderRoom = (room: OverviewRoom, sectionId: string, depth: number) => {
+  /* `path` is the chain of section ids down to the row's section. Keys are built from it,
+     because a section's rows and those of its sub-spaces are siblings in one list, and a
+     room (or a sub-space) can be in several of them. */
+  const renderRoom = (room: OverviewRoom, sectionId: string, depth: number, path: string) => {
     const unread = room.unread > 0 || room.dot;
     const menuOpen = menu?.kind === 'room' && menu.roomId === room.id;
     return (
       <div
-        key={room.id}
+        key={`${path}:${room.id}`}
         className={css.Line}
         data-selected={room.id === selected}
         data-room-id={room.id}
@@ -165,12 +168,12 @@ export function TrellisOverview() {
     );
   };
 
-  const renderMore = (key: string, picked: Picked, depth: number) => {
+  const renderMore = (key: string, picked: Picked, depth: number, path: string) => {
     if (!picked.expanded && picked.hidden.length === 0) return null;
     const hiddenUnread = unreadSum(picked.hidden);
     return (
       <button
-        key={`${key}:more`}
+        key={`${path}:${key}:more`}
         className={css.More}
         style={depthStyle(depth)}
         type="button"
@@ -184,7 +187,8 @@ export function TrellisOverview() {
     );
   };
 
-  const renderSection = (section: Section, siblings: string[]): ReactNode[] => {
+  const renderSection = (section: Section, siblings: string[], parentPath = ''): ReactNode[] => {
+    const path = `${parentPath}/${section.id}`;
     const isCollapsed = collapsed.has(section.id);
     const { depth } = section;
     const inside = isCollapsed ? sectionRooms(section) : [];
@@ -192,7 +196,7 @@ export function TrellisOverview() {
     const menuOpen = menu?.kind === 'space' && menu.spaceId === section.id;
 
     const out: ReactNode[] = [
-      <div key={section.id} className={css.Line} data-section={section.id}>
+      <div key={path} className={css.Line} data-section={section.id}>
         <button
           className={depth ? `${css.SectionHeader} ${css.SubHeader}` : css.SectionHeader}
           style={depthStyle(depth)}
@@ -244,13 +248,13 @@ export function TrellisOverview() {
       expanded: expanded.has(roomKey),
     });
     out.push(
-      ...dms.shown.map((r) => renderRoom(r, section.id, rowDepth)),
-      renderMore(dmKey, dms, rowDepth),
-      ...others.shown.map((r) => renderRoom(r, section.id, rowDepth)),
-      renderMore(roomKey, others, rowDepth)
+      ...dms.shown.map((r) => renderRoom(r, section.id, rowDepth, path)),
+      renderMore(dmKey, dms, rowDepth, path),
+      ...others.shown.map((r) => renderRoom(r, section.id, rowDepth, path)),
+      renderMore(roomKey, others, rowDepth, path)
     );
     const subIds = section.subs.map((s) => s.id);
-    section.subs.forEach((sub) => out.push(...renderSection(sub, subIds)));
+    section.subs.forEach((sub) => out.push(...renderSection(sub, subIds, path)));
     return out;
   };
 
