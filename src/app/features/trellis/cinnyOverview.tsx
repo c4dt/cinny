@@ -27,7 +27,6 @@ import {
   parseSidebar,
 } from '../../hooks/useSidebarItems';
 import { AccountDataType } from '../../../types/matrix/accountData';
-import colorMXID from '../../../util/colorMXID';
 import { mDirectAtom } from '../../state/mDirectList';
 import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
 import { unreadRoomsAtom } from '../../state/room/roomToUnread';
@@ -212,9 +211,6 @@ export function TrellisTab() {
 }
 
 /* ---------- the space icon bar ---------- */
-
-/** A space's color: the one Cinny gives its initials in the icon bar (a CSS variable). */
-export const spaceColor = (spaceId: string): string => colorMXID(spaceId);
 
 export type SidebarOrder = {
   /** The icons of Cinny's icon bar: space ids and folders, in order. */

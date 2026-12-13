@@ -55,3 +55,23 @@ export function splinePath(a: Point, b: Point): string {
     b.x
   )} ${r(b.y)}`;
 }
+
+/**
+ * Colors of the top-level spaces (rail and line), by position in the icon bar. Clearly
+ * different hues, one blue and one green only, mid lightness so they read on light and dark
+ * themes; ordered so that neighbours are far apart.
+ */
+export const SPACE_COLORS: readonly string[] = [
+  '#d7263d', // red
+  '#2f6fde', // blue
+  '#d4a000', // gold
+  '#8e44ad', // purple
+  '#2e9e44', // green
+  '#f07b16', // orange
+  '#d63ab9', // magenta
+  '#8b5a2b', // brown
+  '#5f6b7a', // slate
+];
+
+/** The color of the i-th top-level space (0 = first). */
+export const spaceColorAt = (i: number): string => SPACE_COLORS[i % SPACE_COLORS.length];
