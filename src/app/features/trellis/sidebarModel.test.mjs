@@ -14,6 +14,7 @@ import {
   moveSpace,
   pick,
   recordVisit,
+  sectionBudget,
   sectionRooms,
   setExtraSpace,
   togglePin,
@@ -220,4 +221,12 @@ test('recordVisit keeps the latest 100, newest first; togglePin; setExtraSpace',
   assert.deepEqual(extra, { '!r': ['!s1'] });
   assert.deepEqual(setExtraSpace(extra, '!r', '!s2', true), { '!r': ['!s1', '!s2'] });
   assert.deepEqual(setExtraSpace(extra, '!r', '!s1', false), {});
+});
+
+test('sectionBudget: first space gets top and dm, later ones fall off, with floors', () => {
+  assert.deepEqual(sectionBudget(BUDGET, 0), { rooms: 8, dms: 4 });
+  assert.deepEqual(sectionBudget(BUDGET, 1), { rooms: 6, dms: 3 });
+  assert.deepEqual(sectionBudget(BUDGET, 2), { rooms: 5, dms: 3 });
+  assert.deepEqual(sectionBudget(BUDGET, 20), { rooms: 2, dms: 1 });
+  assert.deepEqual(sectionBudget({ ...BUDGET, dm: 0 }, 0), { rooms: 8, dms: 1 });
 });

@@ -38,6 +38,10 @@ composer, settings).
     `src/app/pages/AccountSelector.tsx` (account card, account switch),
     `src/app/pages/auth/login/loginUtil.ts`, `src/app/pages/auth/login/PasswordLoginForm.tsx`,
     `src/app/pages/auth/register/registerUtil.ts`. The Home tab still opens `/home/`.
+  - `src/app/features/settings/Settings.tsx`: one import, `TrellisPage` at the end of the
+    `SettingsPages` enum, a "Trellis" menu item after "General", and one render line for
+    `TrellisSettingsPage` (in `cinnyOverview.tsx`; its controls are in
+    `BudgetSettings.tsx`, the pure helpers in `budget.ts`).
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
   `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
   changes them often.
@@ -75,9 +79,11 @@ composer, settings).
   - Prefs are in localStorage `mxov.prefs.<user id>` and synced with account data
     `app.matrix-overview.prefs` (what the account holds wins when it changes; local changes
     are written back after 1.5 s).
-  - Not ported: dragging spaces to reorder them, the budget and topic sliders (the values
-    can only be changed in account data for now), the "why" switch, sample mode, the "Open
-    in Element" link.
+  - Room budget (top, min, fall, dm): Settings → Trellis, sliders limited by
+    `BUDGET_LIMITS` in `budget.ts`; `loadPrefs()` clamps stored values to those limits.
+  - Not ported: dragging spaces to reorder them, the topic sliders (the values can only be
+    changed in account data for now), the "why" switch, sample mode, the "Open in Element"
+    link.
   - Known gaps: a message being sent shows only once the server has it (the stack does not
     render Cinny's `OutboxView`); answering a message of another thread from inside a topic
     uses the topic's thread, not that message's; Cinny's own links to a room (search,

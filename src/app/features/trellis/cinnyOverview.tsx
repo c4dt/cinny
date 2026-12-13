@@ -7,7 +7,7 @@ With cinny.ts and cinnyMessages.tsx, one of the three Trellis files that import 
 import React, { ReactNode, useCallback, useEffect, useMemo } from 'react';
 import { Outlet, Route, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Icon, Icons } from 'folds';
+import { Box, Icon, IconButton, Icons, Scroll, Text } from 'folds';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
 import { useClient } from '../../hooks/useClient';
 import { useObservableValue } from '../../hooks/useObservableValue';
@@ -24,7 +24,18 @@ import { unreadRoomsAtom } from '../../state/room/roomToUnread';
 import { getRoomTotalNotifications } from '../../state/hooks/roomNotifications';
 import { JoinBeforeNavigate } from '../join-before-navigate';
 import { Room } from '../room';
-import { PageNav, PageNavContent, PageNavHeader, PageRoot } from '../../components/page';
+import {
+  Page,
+  PageContent,
+  PageHeader,
+  PageNav,
+  PageNavContent,
+  PageNavHeader,
+  PageRoot,
+} from '../../components/page';
+import { SequenceCard } from '../../components/sequence-card';
+import { SettingTile } from '../../components/setting-tile';
+import { SequenceCardStyle } from '../settings/styles.css';
 import { SidebarAvatar, SidebarItem, SidebarItemTooltip } from '../../components/sidebar';
 import { MobileFriendlyPageNav } from '../../pages/MobileFriendly';
 import { WelcomePage } from '../../pages/client/WelcomePage';
@@ -37,6 +48,13 @@ import {
   TrellisPrefs,
 } from './prefs';
 import type { OverviewRoom } from './sidebarModel';
+import {
+  BUDGET_ROWS,
+  BudgetPreview,
+  BudgetResetButton,
+  BudgetSlider,
+  useBudget,
+} from './BudgetSettings';
 
 /* ---------- rooms ---------- */
 
@@ -252,4 +270,76 @@ export function usePrefsSync() {
     sync.known = json;
     applyRemote(loadPrefs(remote));
   }, [remote, userId, applyRemote]);
+}
+
+/* ---------- settings ---------- */
+
+type TrellisSettingsPageProps = {
+  requestClose: () => void;
+};
+
+/** Settings → Trellis: the room budget of the overview, laid out like Cinny's settings pages. */
+export function TrellisSettingsPage({ requestClose }: TrellisSettingsPageProps) {
+  usePrefsSync();
+  const [budget, setBudget, resetBudget] = useBudget();
+
+  return (
+    <Page>
+      <PageHeader outlined={false}>
+        <Box grow="Yes" gap="200">
+          <Box grow="Yes" alignItems="Center" gap="200">
+            <Text size="H3" truncate>
+              Trellis
+            </Text>
+          </Box>
+          <Box shrink="No">
+            <IconButton onClick={requestClose} variant="Surface">
+              <Icon src={Icons.Cross} />
+            </IconButton>
+          </Box>
+        </Box>
+      </PageHeader>
+      <Box grow="Yes">
+        <Scroll hideTrack visibility="Hover">
+          <PageContent>
+            <Box direction="Column" gap="100">
+              <Text size="L400">Visible rooms</Text>
+              {BUDGET_ROWS.map((row) => (
+                <SequenceCard
+                  key={row.key}
+                  className={SequenceCardStyle}
+                  variant="SurfaceVariant"
+                  direction="Column"
+                >
+                  <SettingTile
+                    title={row.title}
+                    description={row.description}
+                    after={
+                      <BudgetSlider
+                        budgetKey={row.key}
+                        value={budget[row.key]}
+                        unit={row.unit}
+                        label={row.title}
+                        onChange={setBudget}
+                      />
+                    }
+                  />
+                </SequenceCard>
+              ))}
+              <SequenceCard
+                className={SequenceCardStyle}
+                variant="SurfaceVariant"
+                direction="Column"
+              >
+                <SettingTile
+                  description={<BudgetPreview budget={budget} />}
+                  after={<BudgetResetButton onReset={resetBudget} />}
+                />
+              </SequenceCard>
+            </Box>
+          </PageContent>
+        </Scroll>
+      </Box>
+    </Page>
+  );
 }

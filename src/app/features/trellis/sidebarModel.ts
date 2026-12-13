@@ -10,7 +10,7 @@ The sidebar is a list of sections: "Direct messages" (DMs in no space), one sect
 top-level space with its sub-spaces nested, and "Other rooms" (rooms in no space). Each
 section shows only a budget of rooms; the rest hides behind "… N more".
 */
-import type { BudgetPrefs } from './prefs';
+import type { BudgetPrefs } from './budget';
 
 const DAY = 864e5;
 const HALF_LIFE = 7 * DAY;
@@ -87,6 +87,15 @@ export const byName = (a: OverviewRoom, b: OverviewRoom): number =>
  * Budget: the first space in the order shows `top` rooms, each next one `fall` % of the one
  * before, never below `min`; sub-spaces get 60 % of their parent. DMs likewise, from `dm`.
  */
+/** How many rooms and DMs the i-th top-level space shows (0 = first). */
+export function sectionBudget(budget: BudgetPrefs, i: number): { rooms: number; dms: number } {
+  const falloff = (budget.fall / 100) ** i;
+  return {
+    rooms: Math.max(budget.min, Math.round(budget.top * falloff)),
+    dms: Math.max(1, Math.round(budget.dm * falloff)),
+  };
+}
+
 export function buildModel(
   rooms: ReadonlyMap<string, OverviewRoom>,
   prefs: ModelPrefs
@@ -180,14 +189,8 @@ export function buildModel(
     reach(s.id);
   });
   const sections = tops.map((s, i) => {
-    const falloff = (budget.fall / 100) ** i;
-    return build(
-      s,
-      0,
-      Math.max(budget.min, Math.round(budget.top * falloff)),
-      Math.max(1, Math.round(budget.dm * falloff)),
-      new Set()
-    );
+    const { rooms: roomBudget, dms: dmBudget } = sectionBudget(budget, i);
+    return build(s, 0, roomBudget, dmBudget, new Set());
   });
 
   const loose = all.filter((r) => !r.space && !placed.has(r.id));
