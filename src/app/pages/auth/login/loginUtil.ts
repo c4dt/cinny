@@ -21,7 +21,7 @@ import {
   deleteAfterLoginRedirectPath,
   getAfterLoginRedirectPath,
 } from '../../afterLoginRedirectPath';
-import { getHomePath } from '../../pathUtils';
+import { getTrellisPath } from '../../../features/trellis/paths'; // trellis
 import { getAuthJSONRequest, getJSONRequest } from '../../../../client/request';
 import { sessionsAtom, sessionUserIdAtom } from '../../../state/sessions';
 import { userHasSession } from '../../../../client/sessions';
@@ -151,7 +151,7 @@ export const useLoginComplete = () => {
 
       const afterLoginRedirectUrl = getAfterLoginRedirectPath();
       deleteAfterLoginRedirectPath();
-      navigate(afterLoginRedirectUrl ?? getHomePath(), { replace: true });
+      navigate(afterLoginRedirectUrl ?? getTrellisPath(), { replace: true }); // trellis
     },
     [navigate, setSession, setSessionUserId]
   );

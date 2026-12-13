@@ -33,6 +33,11 @@ composer, settings).
     Home route. It adds `/trellis/` and `/trellis/<room>/`.
   - `src/app/pages/client/SidebarNav.tsx`: one import and `<TrellisTab />` above the Home
     tab.
+  - Landing on `/trellis/` instead of `/home/` (one import of `getTrellisPath` from
+    `features/trellis/paths` and the `getHomePath()` call replaced, each):
+    `src/app/pages/AccountSelector.tsx` (account card, account switch),
+    `src/app/pages/auth/login/loginUtil.ts`, `src/app/pages/auth/login/PasswordLoginForm.tsx`,
+    `src/app/pages/auth/register/registerUtil.ts`. The Home tab still opens `/home/`.
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
   `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
   changes them often.
