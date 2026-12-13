@@ -57,21 +57,31 @@ export function splinePath(a: Point, b: Point): string {
 }
 
 /**
- * Colors of the top-level spaces (rail and line), by position in the icon bar. Clearly
- * different hues, one blue and one green only, mid lightness so they read on light and dark
- * themes; ordered so that neighbours are far apart.
+ * Colors of the top-level spaces (rail, line and the ring around the icon), by position in
+ * the icon bar. Pastel versions of clearly different hues, one blue and one green only;
+ * ordered so that neighbours are far apart.
  */
 export const SPACE_COLORS: readonly string[] = [
-  '#d7263d', // red
-  '#2f6fde', // blue
-  '#d4a000', // gold
-  '#8e44ad', // purple
-  '#2e9e44', // green
-  '#f07b16', // orange
-  '#d63ab9', // magenta
-  '#8b5a2b', // brown
-  '#5f6b7a', // slate
+  '#f2a3a3', // red
+  '#9fbff0', // blue
+  '#ecd27f', // yellow
+  '#c8a9e4', // purple
+  '#a3d8a8', // green
+  '#f7c08f', // orange
+  '#efa9d9', // pink
+  '#cdb197', // brown
+  '#b3bdca', // slate
 ];
 
 /** The color of the i-th top-level space (0 = first). */
 export const spaceColorAt = (i: number): string => SPACE_COLORS[i % SPACE_COLORS.length];
+
+/**
+ * CSS for a ring in the color around the icon with this `data-id` in Cinny's icon bar: a
+ * thin gap in the bar's background (`--trellis-ring-gap`), then the color. The attribute is
+ * repeated to win over Cinny's own styles of the same specificity.
+ */
+export function ringCss(iconId: string, color: string): string {
+  const id = iconId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `[data-id="${id}"][data-id] { box-shadow: 0 0 0 2px var(--trellis-ring-gap, #fff), 0 0 0 5px ${color}; }`;
+}
