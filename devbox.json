@@ -1,7 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/main/.schema/devbox.schema.json",
   "packages": [
-    "nodejs@24"
+    "nodejs@24",
+    "python@3.12"
   ],
   "shell": {
     "init_hook": [
@@ -18,6 +19,11 @@
         "npx eslint --ext .ts,.tsx src/app/features/trellis",
         "npx prettier --check src/app/features/trellis",
         "! npx tsc --noEmit | grep -E \"features/trellis\" || (echo \"type errors in Trellis files\" && exit 1)"
+      ],
+      "synapse": "trellis-e2e/start-synapse.sh",
+      "e2e": [
+        "npm ci --prefix trellis-e2e --silent",
+        "node trellis-e2e/check.mjs"
       ]
     }
   }

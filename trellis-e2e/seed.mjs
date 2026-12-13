@@ -1,8 +1,8 @@
 // Trellis: seeds an unencrypted room with threads and replies on the local test Synapse.
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// The server comes from the prototype repo: `devbox run synapse` in ../trellis (users alice,
-// bob and carol, password pass1234, on http://127.0.0.1:8008). Prints the new room's id.
+// The server: `devbox run synapse` (trellis-e2e/start-synapse.sh; users alice, bob and
+// carol, password pass1234, on http://127.0.0.1:8008). Prints the new room's id.
 //   node trellis-e2e/seed.mjs
 // check.mjs imports seedRoom() to get a fresh room for every run.
 import { fileURLToPath } from 'node:url';
@@ -120,6 +120,36 @@ export async function seedSpace(roomId) {
   await addChild(sub, subRoom);
   await api(token, 'POST', '/logout', {});
   return { space, sub, subRoom };
+}
+
+/**
+ * Makes sure alice has a DM with bob (listed in her m.direct), as a fresh server has none.
+ * Returns its room id.
+ */
+export async function seedDm() {
+  const alice = await login('alice');
+  const DIRECT = `/user/${encodeURIComponent('@alice:localhost')}/account_data/m.direct`;
+  const direct = await api(alice, 'GET', DIRECT).catch(() => ({}));
+  let roomId = direct['@bob:localhost']?.[0];
+  if (!roomId) {
+    roomId = (
+      await api(alice, 'POST', '/createRoom', {
+        preset: 'trusted_private_chat',
+        is_direct: true,
+        invite: ['@bob:localhost'],
+      })
+    ).room_id;
+    const bob = await login('bob');
+    await api(bob, 'POST', `/join/${encodeURIComponent(roomId)}`, {});
+    await api(bob, 'PUT', `/rooms/${encodeURIComponent(roomId)}/send/m.room.message/dm1`, {
+      msgtype: 'm.text',
+      body: 'hi alice',
+    });
+    await api(bob, 'POST', '/logout', {});
+    await api(alice, 'PUT', DIRECT, { ...direct, '@bob:localhost': [roomId] });
+  }
+  await api(alice, 'POST', '/logout', {});
+  return roomId;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

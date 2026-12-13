@@ -1,0 +1,9 @@
+{
+  "name": "trellis-e2e",
+  "private": true,
+  "description": "Browser check of Trellis; kept apart so the root package.json stays as upstream has it.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.66.0"
+  }
+}
