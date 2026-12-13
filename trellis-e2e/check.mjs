@@ -1,22 +1,17 @@
 // Trellis: browser check of the topic stack against the local test Synapse.
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Needs: the Synapse from ../trellis running and seeded (see seed.mjs), Cinny's dev server
-// (`npm start`, port 8080), Google Chrome, and playwright-core, which is taken from
-// ../trellis/node_modules so that this repo's package.json stays as upstream has it.
-//   node trellis-e2e/check.mjs
+// Needs: the test Synapse running (`devbox run synapse`), Cinny's dev server (`npm start`,
+// port 8080) and Google Chrome. Run with `devbox run e2e`, which installs playwright-core
+// into trellis-e2e/node_modules (its own package.json, so the root one stays as upstream
+// has it) and runs this file.
 // Seeds a fresh room (or uses the one named in ROOM, which must be freshly seeded), signs in
 // as alice, opens the room, writes in a topic and starts a new one. Exits with 1 if the
 // topic stack or the messages on the server are not as expected.
 // Screenshots go to the folder named in OUT (default: the system's temp folder).
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { api, login, seedRoom, seedSpace } from './seed.mjs';
-import { fileURLToPath } from 'node:url';
-const require = createRequire(
-  fileURLToPath(new URL('../../trellis/package.json', import.meta.url))
-);
-const { chromium } = require('playwright-core');
+import { chromium } from 'playwright-core';
+import { api, login, seedDm, seedRoom, seedSpace } from './seed.mjs';
 const S = process.env.OUT || tmpdir();
 const failures = [];
 const expect = (ok, what) => {
@@ -26,6 +21,7 @@ const expect = (ok, what) => {
 const ROOM = process.env.ROOM || (await seedRoom());
 console.log('room', ROOM);
 const { space: SPACE, sub: SUB, subRoom: SUB_ROOM } = await seedSpace(ROOM);
+await seedDm();
 const ME = '@alice:localhost';
 const PREFS = `/user/${encodeURIComponent(ME)}/account_data/app.matrix-overview.prefs`;
 const token = await login('alice');
@@ -47,6 +43,7 @@ await p.getByRole('button', { name: 'Login' }).click();
 await p.waitForTimeout(9000);
 await p.screenshot({ path: S + '/after-login.png' });
 console.log('url after login', p.url());
+expect(new URL(p.url()).pathname === '/trellis/', 'signing in lands on the Trellis overview');
 
 // ---- the overview sidebar ----
 await p.goto('http://127.0.0.1:8080/trellis/');

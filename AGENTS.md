@@ -5,9 +5,11 @@ branch `trellis` off `dev`). Goal: Trellis's layout (compact space overview side
 stack in the message pane) on top of Cinny's existing functionality (login, crypto, media,
 composer, settings).
 
-- Everything below the line is the AGENTS.md of the prototype repo, `../trellis`, copied
-  unchanged. Its file paths (`overview/…`, `bench/…`, `lib/…`, `test/…`) are in that repo,
-  not here. Its design decisions still hold; ask before reversing any of them.
+- Everything below the line is the AGENTS.md of the prototype (single-page HTML clients),
+  frozen as it was on 10 Dec 2026. The prototype is retired; all development happens here.
+  Its file paths (`overview/…`, `bench/…`, `lib/…`, `test/…`, `shapes/…`) no longer exist
+  and its run instructions do not apply. Its design decisions still hold; ask before
+  reversing any of them. The grouping defaults it tuned are final for now (no retuning).
 - Its next step 6 calls Cinny "React + matrix-js-sdk". That is out of date: Cinny v5 has no
   matrix-js-sdk dependency and uses its own client layer in `src/client/` (sync, crypto,
   key backup, storage). So the prototype's SDK calls (`threadSupport: false`,
@@ -61,11 +63,16 @@ composer, settings).
   or `npm run lint` (at v5.0.2: 17 type errors, 1 eslint error, 27 unformatted files, none
   in Trellis files); upstream's CI only runs `npm run build`. So do not use those two as a
   gate, and do not fix upstream's findings here.
-- Browser check: `trellis-e2e/seed.mjs` and `trellis-e2e/check.mjs` (see the comments at
-  their top) sign in to the dev server as alice on the prototype's local Synapse and check
-  the topic stack. They borrow `playwright-core` from `../trellis/node_modules`. Run them
-  after an upstream merge. The console errors about URL previews and key backup come from
-  the test server, not from Trellis.
+- Browser check, all in `trellis-e2e/`: `devbox run synapse` starts a local Synapse
+  (`start-synapse.sh`; the first run installs it into `trellis-e2e/.venv-synapse` and
+  creates the server in `trellis-e2e/.synapse`, users alice, bob, carol / pass1234 on port
+  8008). With `devbox run start` running too, `devbox run e2e` installs `playwright-core`
+  (own `package.json` there, so the root one stays as upstream has it) and runs
+  `check.mjs`: it seeds a room, a space, a DM (`seed.mjs`), signs in as alice in Chrome and
+  checks the landing page, the overview and the topic stack. Run it after an upstream
+  merge. The console errors about URL previews and key backup come from the test server,
+  not from Trellis. Start afresh: `kill $(cat trellis-e2e/.synapse/homeserver.pid)` and
+  delete `trellis-e2e/.synapse`.
 - State on 10 Dec 2026: all five steps of the plan are in.
   - Topic stack and writing: the open topic has its own composer (Cinny's `RoomInput` with
     a thread id, one editor per topic, so drafts are per topic); what is written there is a
