@@ -3,15 +3,20 @@ Trellis: lines from the space icons in Cinny's icon bar to the spaces' sections 
 overview.
 SPDX-License-Identifier: AGPL-3.0-only
 
-One fixed <svg> over the whole window (clicks pass through). Positions are read from the
+One fixed <svg> over the whole window (clicks pass through), and a stylesheet that rings
+each space's icon in its color. Positions are read from the
 page: an icon is `[data-id="<space or folder id>"]` (set by Cinny's SpaceTabs), a section is
 `[data-space-block="<space id>"]` with its header `[data-section="<space id>"]`. A line is
 drawn only while the icon and some of the section are in view; it ends at the header, or,
 when the header is scrolled out, at the top of the section's visible part.
 */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { splinePath } from './links';
+import { color as theme } from 'folds';
+import { ringCss, splinePath } from './links';
+
+/* how far the ring (ringCss) reaches out of the icon; lines start at its edge */
+const RING_OUT = 5;
 
 export type SpaceLink = {
   /** The top-level space. */
@@ -22,7 +27,7 @@ export type SpaceLink = {
   color: string;
 };
 
-type Drawn = { spaceId: string; d: string; color: string; x: number; y: number };
+type Drawn = { spaceId: string; d: string; color: string };
 type Box = { top: number; bottom: number };
 
 /** The part of the element's ancestors' scroll areas that is visible, vertically. */
@@ -66,9 +71,7 @@ function measure(links: SpaceLink[]): Drawn[] {
     out.push({
       spaceId,
       color,
-      x: ir.right,
-      y: iy,
-      d: splinePath({ x: ir.right, y: iy }, { x: br.left, y }),
+      d: splinePath({ x: ir.right + RING_OUT, y: iy }, { x: br.left, y }),
     });
   });
   return out;
@@ -110,33 +113,44 @@ export function SpaceLinks({ links }: { links: SpaceLink[] }) {
     };
   }, [links]);
 
+  /* a ring in the space's color around its icon; a folder holds several spaces, so it
+     gets none */
+  const rings = useMemo(
+    () =>
+      [
+        `:root { --trellis-ring-gap: ${theme.Background.Container}; }`,
+        ...links.filter((l) => l.iconId === l.spaceId).map((l) => ringCss(l.spaceId, l.color)),
+      ].join('\n'),
+    [links]
+  );
+
   return createPortal(
-    <svg
-      aria-hidden
-      style={{
-        position: 'fixed',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: 1,
-      }}
-    >
-      {drawn.map(({ spaceId, d, color, x, y }) => (
-        <g key={spaceId} style={{ opacity: 0.8 }}>
+    <>
+      <style>{rings}</style>
+      <svg
+        aria-hidden
+        style={{
+          position: 'fixed',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+          zIndex: 1,
+        }}
+      >
+        {drawn.map(({ spaceId, d, color }) => (
           <path
+            key={spaceId}
             data-space-link={spaceId}
             d={d}
             fill="none"
-            strokeWidth={1.5}
+            strokeWidth={1}
             strokeLinecap="round"
-            style={{ stroke: color }}
+            style={{ stroke: color, opacity: 0.6 }}
           />
-          {/* marks the icon end, whose own color is Cinny's, not the space's */}
-          <circle cx={x} cy={y} r={3} style={{ fill: color }} />
-        </g>
-      ))}
-    </svg>,
+        ))}
+      </svg>
+    </>,
     document.body
   );
 }

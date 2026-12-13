@@ -89,10 +89,11 @@ composer, settings).
     order, so both columns always agree and the lines never cross (a space in a folder
     moves with its folder). `prefs.order` now only orders sub-spaces and spaces not in the
     bar. Each top-level section has a rail in its color (`SPACE_COLORS` in `links.ts`, 9
-    clearly different hues, given by position so neighbours always differ; Cinny's own
+    pastel, clearly different hues, given by position so neighbours always differ; Cinny's own
     `colorMXID` was dropped: only 8 colors, several close blues and greens, and neighbours
-    could match), and `SpaceLinks.tsx` draws a curve with a dot at the icon end from the
-    icon (`data-id`, set by Cinny's `SpaceTabs`) to the section, only while both ends are
+    could match), and `SpaceLinks.tsx` rings each space's icon in its color (`ringCss()`,
+    a stylesheet present only on `/trellis/`; folders get no ring) and draws a faint curve
+    from the icon (`data-id`, set by Cinny's `SpaceTabs`) to the section, only while both ends are
     in view. Pure helpers in `links.ts`. No Cinny file edited for this.
   - Prefs are in localStorage `mxov.prefs.<user id>` and synced with account data
     `app.matrix-overview.prefs` (what the account holds wins when it changes; local changes

@@ -11,6 +11,7 @@ import {
   flattenSidebar,
   iconIdFor,
   moveInSidebar,
+  ringCss,
   spaceColorAt,
   splinePath,
 } from './links.ts';
@@ -70,4 +71,15 @@ test('space colors: neighbours always differ, repeats only after the whole palet
   const first = Array.from({ length: n }, (_, i) => spaceColorAt(i));
   assert.equal(new Set(first).size, n);
   assert.equal(spaceColorAt(n), spaceColorAt(0));
+});
+
+test('ringCss puts a ring in the color around the icon with that data-id', () => {
+  assert.equal(
+    ringCss('!abc:localhost', '#aabbcc'),
+    '[data-id="!abc:localhost"][data-id] { box-shadow: 0 0 0 2px var(--trellis-ring-gap, #fff), 0 0 0 5px #aabbcc; }'
+  );
+});
+
+test('ringCss escapes quotes and backslashes in the id', () => {
+  assert.ok(ringCss('!a"b\\c', '#000').startsWith('[data-id="!a\\"b\\\\c"]'));
 });
