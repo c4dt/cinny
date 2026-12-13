@@ -16,7 +16,6 @@ import { SequenceCard } from '../components/sequence-card';
 import { SettingTile } from '../components/setting-tile';
 import {
   getAppPathFromHref,
-  getHomePath,
   getLoginPath,
   getOriginBaseUrl,
   getRegisterPath,
@@ -41,6 +40,7 @@ import { useSessionRequest } from '../hooks/sw/useSessionRequest';
 import { useDocumentVisibilityChange } from '../hooks/useDocumentVisibilityChange';
 import { useDocumentFocusChange } from '../hooks/useDocumentFocusChange';
 import { useSingleSessionTab } from '../hooks/useSingleSessionTab';
+import { getTrellisPath } from '../features/trellis/paths'; // trellis
 
 function AccountCard({ session }: { session: Session }) {
   const { userId } = session;
@@ -73,7 +73,7 @@ function AccountCard({ session }: { session: Session }) {
     }
     const path = getAfterLoginRedirectPath();
     if (path) deleteAfterLoginRedirectPath();
-    navigate(path ?? getHomePath());
+    navigate(path ?? getTrellisPath()); // trellis
   };
 
   return (
@@ -234,7 +234,7 @@ export function ClientAccountSelector() {
     <SessionContextProvider key={session.userId} value={session}>
       <Outlet />
       {/* reset url from previous account */}
-      {prevUserId && prevUserId !== userId && <Navigate to={getHomePath()} />}
+      {prevUserId && prevUserId !== userId && <Navigate to={getTrellisPath() /* trellis */} />}
     </SessionContextProvider>
   );
 }

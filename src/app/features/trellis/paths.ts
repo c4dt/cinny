@@ -16,3 +16,6 @@ export const getTrellisRoomPath = (roomIdOrAlias: string, eventId?: string): str
     roomIdOrAlias: encodeURIComponent(roomIdOrAlias),
     eventId: eventId ? encodeURIComponent(eventId) : null,
   });
+
+/** Where the app lands after sign-in or picking an account. */
+export const getTrellisPath = (): string => TRELLIS_PATH;
