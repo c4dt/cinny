@@ -45,6 +45,15 @@ export const Line = style({
   },
 });
 
+/* a top-level space with everything in it; the left border is set inline to the space's
+   color, and SpaceLinks.tsx draws a line from its icon to here */
+export const SpaceBlock = style({
+  marginTop: config.space.S100,
+  marginLeft: toRem(6),
+  borderLeft: `${toRem(3)} solid transparent`,
+  borderRadius: toRem(2),
+});
+
 export const SectionHeader = style([
   rowBase,
   {

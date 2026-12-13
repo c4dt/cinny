@@ -16,7 +16,11 @@ import {
   useOverviewRooms,
   usePrefsSync,
   useSelectedRoomId,
+  useSidebarOrder,
+  spaceColor,
 } from './cinnyOverview';
+import { flattenSidebar, iconIdFor } from './links';
+import { SpaceLink, SpaceLinks } from './SpaceLinks';
 import {
   buildModel,
   DM_SECTION,
@@ -63,10 +67,26 @@ export function TrellisOverview() {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = useState<OpenMenu>();
 
-  const { order, extra, budget } = prefs;
+  /* top-level spaces follow Cinny's icon bar; prefs.order still orders sub-spaces and
+     spaces that are not in the bar */
+  const bar = useSidebarOrder();
+  const { extra, budget } = prefs;
+  const order = useMemo(
+    () => [...flattenSidebar(bar.items), ...prefs.order],
+    [bar.items, prefs.order]
+  );
   const model = useMemo(
     () => buildModel(rooms, { order, extra, budget }),
     [rooms, order, extra, budget]
+  );
+  const links: SpaceLink[] = useMemo(
+    () =>
+      model.sections.map((s) => ({
+        spaceId: s.id,
+        iconId: iconIdFor(bar.items, s.id),
+        color: spaceColor(s.id),
+      })),
+    [model.sections, bar.items]
   );
   /* every space with its depth, for the "Show in spaces" list */
   const allSpaces = useMemo(() => {
@@ -264,7 +284,13 @@ export function TrellisOverview() {
   const renderMenu = (open: OpenMenu) => {
     if (open.kind === 'space') {
       const move = (to: 'top' | number) => {
-        setPrefs((p) => ({ ...p, order: moveSpace(p.order, open.siblings, open.spaceId, to) }));
+        /* a space shown in the icon bar moves there (with its folder, if it is in one) */
+        if (iconIdFor(bar.items, open.spaceId)) bar.move(open.spaceId, to);
+        else
+          setPrefs((p) => ({
+            ...p,
+            order: moveSpace(p.order, open.siblings, open.spaceId, to),
+          }));
         closeMenu();
       };
       return (
@@ -350,9 +376,19 @@ export function TrellisOverview() {
           </Text>
         )}
         {model.dmSection.dms.length > 0 && renderSection(model.dmSection, [])}
-        {model.sections.map((s) => renderSection(s, topIds))}
+        {model.sections.map((s) => (
+          <div
+            key={s.id}
+            className={css.SpaceBlock}
+            data-space-block={s.id}
+            style={{ borderLeftColor: spaceColor(s.id) }}
+          >
+            {renderSection(s, topIds)}
+          </div>
+        ))}
         {model.otherSection.rooms.length > 0 && renderSection(model.otherSection, [])}
       </div>
+      <SpaceLinks links={links} />
       {menu && (
         <PopOut
           anchor={menu.anchor}

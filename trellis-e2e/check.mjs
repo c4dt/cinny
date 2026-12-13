@@ -65,6 +65,37 @@ expect(
   (await p.locator(`[data-room-id="${ROOM}"]`).count()) === 1,
   'the room is not also under "Other rooms"'
 );
+// ---- the space icon bar and the overview ----
+await header(SPACE)
+  .getByRole('button', { name: /^Options for/ })
+  .click();
+await p.getByRole('button', { name: 'Move to top' }).click();
+await p.waitForTimeout(3000);
+const firstSection = await p
+  .locator('[data-space-block]')
+  .first()
+  .getAttribute('data-space-block');
+expect(firstSection === SPACE, '"Move to top" puts the space first in the overview');
+const bar = await api(
+  token,
+  'GET',
+  `/user/${encodeURIComponent(ME)}/account_data/in.cinny.spaces`
+).catch(() => ({}));
+expect(bar.sidebar?.[0] === SPACE, 'and first in the icon bar (in.cinny.spaces)');
+const firstIcon = await p.locator('[data-id]').evaluateAll((els) =>
+  els.map((e) => e.getAttribute('data-id')).find((id) => id.startsWith('!'))
+);
+expect(firstIcon === SPACE, 'the icon bar shows it first');
+const rail = await p
+  .locator(`[data-space-block="${SPACE}"]`)
+  .evaluate((e) => getComputedStyle(e).borderLeftWidth);
+expect(parseFloat(rail) > 0, 'the space has a colored rail');
+expect(
+  (await p.locator(`path[data-space-link="${SPACE}"]`).count()) === 1,
+  'a line links its icon to its section'
+);
+await p.screenshot({ path: S + '/overview-links.png' });
+
 const dm = p.locator('[data-section-id="__dm"]').first();
 const DM = await dm.getAttribute('data-room-id');
 expect(!!DM, 'a DM that is in no space is under "Direct messages"');
@@ -80,7 +111,11 @@ expect(
 );
 
 await dm.getByRole('button', { name: /^Options for/ }).click();
-await p.getByRole('menuitemcheckbox', { name: /^Lab / }).last().click();
+/* textContent, not innerText: the header shows the name in capitals */
+const spaceName = (await header(SPACE).locator('button').first().textContent())
+  .replace('▼', '')
+  .trim();
+await p.getByRole('menuitemcheckbox', { name: spaceName, exact: true }).click();
 await p.keyboard.press('Escape');
 await p.waitForTimeout(300);
 expect(

@@ -4,11 +4,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 With cinny.ts and cinnyMessages.tsx, one of the three Trellis files that import from Cinny.
 */
-import React, { ReactNode, useCallback, useEffect, useMemo } from 'react';
+import React, { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, Route, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { Box, Icon, IconButton, Icons, Scroll, Text } from 'folds';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
+import { AccountDataEvent } from 'neurone/lib/api/types';
 import { useClient } from '../../hooks/useClient';
 import { useObservableValue } from '../../hooks/useObservableValue';
 import { useAccountData } from '../../hooks/storage/useAccountData';
@@ -18,6 +19,15 @@ import { useSelectedRoom } from '../../hooks/router/useSelectedRoom';
 import { useSearchParamsViaServers } from '../../hooks/router/useSearchParamsViaServers';
 import { IsDirectRoomProvider, RoomProvider } from '../../hooks/useRoom';
 import { allRoomsAtom } from '../../state/room-list/roomList';
+import { useOrphanSpaces } from '../../state/hooks/roomList';
+import { roomToParentsAtom } from '../../state/room/roomToParents';
+import {
+  InCinnySpacesContent,
+  makeCinnySpacesContent,
+  parseSidebar,
+} from '../../hooks/useSidebarItems';
+import { AccountDataType } from '../../../types/matrix/accountData';
+import colorMXID from '../../../util/colorMXID';
 import { mDirectAtom } from '../../state/mDirectList';
 import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
 import { unreadRoomsAtom } from '../../state/room/roomToUnread';
@@ -48,6 +58,7 @@ import {
   TrellisPrefs,
 } from './prefs';
 import type { OverviewRoom } from './sidebarModel';
+import { BarItem, moveInSidebar } from './links';
 import {
   BUDGET_ROWS,
   BudgetPreview,
@@ -198,6 +209,53 @@ export function TrellisTab() {
       </SidebarItemTooltip>
     </SidebarItem>
   );
+}
+
+/* ---------- the space icon bar ---------- */
+
+/** A space's color: the one Cinny gives its initials in the icon bar (a CSS variable). */
+export const spaceColor = (spaceId: string): string => colorMXID(spaceId);
+
+export type SidebarOrder = {
+  /** The icons of Cinny's icon bar: space ids and folders, in order. */
+  items: BarItem[];
+  /** Moves the icon holding the space (or its folder) and saves the bar's new order. */
+  move: (spaceId: string, to: 'top' | number) => void;
+};
+
+/** The order of Cinny's space icon bar (account data `in.cinny.spaces`), as SpaceTabs reads
+    and writes it. */
+export function useSidebarOrder(): SidebarOrder {
+  const ct = useClient();
+  const roomToParents = useAtomValue(roomToParentsAtom);
+  const orphanSpaces = useOrphanSpaces(ct, allRoomsAtom, roomToParents);
+  const { value: event } = useAccountData<AccountDataEvent<InCinnySpacesContent>>(
+    AccountDataType.CinnySpaces
+  );
+  const parsed = useMemo(
+    () => parseSidebar(ct, orphanSpaces, event?.content),
+    [ct, orphanSpaces, event]
+  );
+  /* shown until the account data comes back from the server */
+  const [echo, setEcho] = useState<BarItem[]>();
+  useEffect(() => setEcho(undefined), [parsed]);
+  const items = echo ?? parsed;
+
+  const move = useCallback(
+    (spaceId: string, to: 'top' | number) => {
+      const next = moveInSidebar(items, spaceId, to);
+      setEcho(next);
+      ct.requestAuthJSON(
+        putAccountData({
+          pathParams: { userId: ct.session.userId, type: AccountDataType.CinnySpaces },
+          body: makeCinnySpacesContent(next, event),
+        })
+      ).catch(() => setEcho(undefined));
+    },
+    [ct, items, event]
+  );
+
+  return { items, move };
 }
 
 /* ---------- layout ---------- */
