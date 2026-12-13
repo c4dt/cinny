@@ -17,9 +17,8 @@ import {
   usePrefsSync,
   useSelectedRoomId,
   useSidebarOrder,
-  spaceColor,
 } from './cinnyOverview';
-import { flattenSidebar, iconIdFor } from './links';
+import { flattenSidebar, iconIdFor, spaceColorAt } from './links';
 import { SpaceLink, SpaceLinks } from './SpaceLinks';
 import {
   buildModel,
@@ -81,10 +80,10 @@ export function TrellisOverview() {
   );
   const links: SpaceLink[] = useMemo(
     () =>
-      model.sections.map((s) => ({
+      model.sections.map((s, i) => ({
         spaceId: s.id,
         iconId: iconIdFor(bar.items, s.id),
-        color: spaceColor(s.id),
+        color: spaceColorAt(i),
       })),
     [model.sections, bar.items]
   );
@@ -376,12 +375,12 @@ export function TrellisOverview() {
           </Text>
         )}
         {model.dmSection.dms.length > 0 && renderSection(model.dmSection, [])}
-        {model.sections.map((s) => (
+        {model.sections.map((s, i) => (
           <div
             key={s.id}
             className={css.SpaceBlock}
             data-space-block={s.id}
-            style={{ borderLeftColor: spaceColor(s.id) }}
+            style={{ borderLeftColor: spaceColorAt(i) }}
           >
             {renderSection(s, topIds)}
           </div>

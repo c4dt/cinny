@@ -6,7 +6,14 @@ Run with:  node --test "src/app/features/trellis/*.test.mjs"   (Node 24, no test
 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flattenSidebar, iconIdFor, moveInSidebar, splinePath } from './links.ts';
+import {
+  SPACE_COLORS,
+  flattenSidebar,
+  iconIdFor,
+  moveInSidebar,
+  spaceColorAt,
+  splinePath,
+} from './links.ts';
 
 const folder = { id: 'f1', name: 'Work', content: ['!c', '!d'] };
 const ITEMS = ['!a', '!b', folder, '!e'];
@@ -51,4 +58,16 @@ test('splinePath leaves and arrives level', () => {
     splinePath({ x: 60, y: 200 }, { x: 80, y: 100 }),
     'M 60 200 C 84 200, 56 100, 80 100'
   );
+});
+
+test('space colors: neighbours always differ, repeats only after the whole palette', () => {
+  const n = SPACE_COLORS.length;
+  assert.ok(n >= 8);
+  assert.equal(new Set(SPACE_COLORS).size, n);
+  for (let i = 0; i < 3 * n; i += 1) {
+    assert.notEqual(spaceColorAt(i), spaceColorAt(i + 1), `${i} and ${i + 1}`);
+  }
+  const first = Array.from({ length: n }, (_, i) => spaceColorAt(i));
+  assert.equal(new Set(first).size, n);
+  assert.equal(spaceColorAt(n), spaceColorAt(0));
 });

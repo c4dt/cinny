@@ -22,7 +22,7 @@ export type SpaceLink = {
   color: string;
 };
 
-type Drawn = { spaceId: string; d: string; color: string };
+type Drawn = { spaceId: string; d: string; color: string; x: number; y: number };
 type Box = { top: number; bottom: number };
 
 /** The part of the element's ancestors' scroll areas that is visible, vertically. */
@@ -63,7 +63,13 @@ function measure(links: SpaceLink[]): Drawn[] {
     const hy = hr.top + hr.height / 2;
     const y = hy >= bv.top && hy <= bv.bottom ? hy : top + 6;
 
-    out.push({ spaceId, color, d: splinePath({ x: ir.right, y: iy }, { x: br.left, y }) });
+    out.push({
+      spaceId,
+      color,
+      x: ir.right,
+      y: iy,
+      d: splinePath({ x: ir.right, y: iy }, { x: br.left, y }),
+    });
   });
   return out;
 }
@@ -116,16 +122,19 @@ export function SpaceLinks({ links }: { links: SpaceLink[] }) {
         zIndex: 1,
       }}
     >
-      {drawn.map(({ spaceId, d, color }) => (
-        <path
-          key={spaceId}
-          data-space-link={spaceId}
-          d={d}
-          fill="none"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          style={{ stroke: color, opacity: 0.7 }}
-        />
+      {drawn.map(({ spaceId, d, color, x, y }) => (
+        <g key={spaceId} style={{ opacity: 0.8 }}>
+          <path
+            data-space-link={spaceId}
+            d={d}
+            fill="none"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            style={{ stroke: color }}
+          />
+          {/* marks the icon end, whose own color is Cinny's, not the space's */}
+          <circle cx={x} cy={y} r={3} style={{ fill: color }} />
+        </g>
       ))}
     </svg>,
     document.body
