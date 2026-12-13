@@ -1,0 +1,57 @@
+/*
+Trellis: linking Cinny's space icon bar to the overview.
+SPDX-License-Identifier: AGPL-3.0-only
+
+The icon bar's order (account data `in.cinny.spaces`, a list of space ids and folders) is the
+order of the overview's top-level spaces, and the overview's "Move" menu writes it back.
+SpaceLinks.tsx draws a line from each space icon to its section with splinePath().
+Pure functions, no imports with values, so this file also runs under plain `node --test`.
+*/
+
+/** A folder in Cinny's icon bar: several spaces behind one icon. */
+export type BarFolder = { id: string; name?: string; content: string[] };
+/** One icon of Cinny's icon bar: a space id or a folder. */
+export type BarItem = string | BarFolder;
+
+const holds = (item: BarItem, spaceId: string) =>
+  typeof item === 'string' ? item === spaceId : item.content.includes(spaceId);
+
+/** The bar's space ids in order, folder members in place. */
+export const flattenSidebar = (items: readonly BarItem[]): string[] =>
+  items.flatMap((item) => (typeof item === 'string' ? [item] : item.content));
+
+/** The `data-id` of the icon showing the space: its own, or its folder's. */
+export function iconIdFor(items: readonly BarItem[], spaceId: string): string | undefined {
+  const item = items.find((i) => holds(i, spaceId));
+  if (item === undefined) return undefined;
+  return typeof item === 'string' ? item : item.id;
+}
+
+/**
+ * Moves the bar item holding the space (the space, or its whole folder) up (-1), down (+1)
+ * or to the top. Returns new items; the input is not modified.
+ */
+export function moveInSidebar(
+  items: readonly BarItem[],
+  spaceId: string,
+  to: 'top' | number
+): BarItem[] {
+  const out = [...items];
+  const i = out.findIndex((item) => holds(item, spaceId));
+  if (i < 0) return out;
+  const [item] = out.splice(i, 1);
+  const j = to === 'top' ? 0 : Math.max(0, Math.min(out.length, i + to));
+  out.splice(j, 0, item);
+  return out;
+}
+
+export type Point = { x: number; y: number };
+
+/** A cubic Bézier from a to b that leaves a and arrives at b horizontally. */
+export function splinePath(a: Point, b: Point): string {
+  const pull = Math.max(24, Math.abs(b.x - a.x) * 0.6);
+  const r = (n: number) => Math.round(n * 10) / 10;
+  return `M ${r(a.x)} ${r(a.y)} C ${r(a.x + pull)} ${r(a.y)}, ${r(b.x - pull)} ${r(b.y)}, ${r(
+    b.x
+  )} ${r(b.y)}`;
+}

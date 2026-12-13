@@ -83,6 +83,15 @@ composer, settings).
     `sidebarModel.ts` is the port of the prototype's `model()` and `pick()`, with one
     change: spaces that contain each other in a circle are still shown. Row menu: pin, "Show
     in spaces". Space menu: move up, down, to top.
+  - Icon bar and overview are linked (owner's choice, 13 Dec 2026): the top-level spaces
+    follow the order of Cinny's icon bar (account data `in.cinny.spaces`, read and written
+    by `useSidebarOrder()` in `cinnyOverview.tsx`), and the space menu's moves write that
+    order, so both columns always agree and the lines never cross (a space in a folder
+    moves with its folder). `prefs.order` now only orders sub-spaces and spaces not in the
+    bar. Each top-level section has a rail in the space's color (`spaceColor()` = Cinny's
+    `colorMXID`, the color of its initials in the bar), and `SpaceLinks.tsx` draws a curve
+    from the icon (`data-id`, set by Cinny's `SpaceTabs`) to the section, only while both
+    ends are in view. Pure helpers in `links.ts`. No Cinny file edited for this.
   - Prefs are in localStorage `mxov.prefs.<user id>` and synced with account data
     `app.matrix-overview.prefs` (what the account holds wins when it changes; local changes
     are written back after 1.5 s).
