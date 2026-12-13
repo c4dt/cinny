@@ -6,10 +6,12 @@ on:
   push:
     branches:
       - trellis
+    tags:
+      - '[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]'
   workflow_dispatch:
 
 concurrency:
-  group: trellis-image
+  group: trellis-image-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,8 +28,12 @@ jobs:
       - name: Compute image tag
         id: vars
         run: |
-          version=$(node -p "require('./package.json').version")
-          echo "tag=${version}-trellis-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            version=$(node -p "require('./package.json').version")
+            echo "tag=${version}-trellis-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -46,7 +52,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=${{ steps.vars.outputs.tag }}
-            type=raw,value=trellis
+            type=raw,value=trellis,enable=${{ github.ref_type == 'branch' }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
