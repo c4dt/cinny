@@ -43,6 +43,7 @@ import { stopPropagation } from '../../utils/keyboard';
 import { LogoutDialog } from '../../components/LogoutDialog';
 import { useClient } from '../../hooks/useClient';
 import { mxcToHttp } from '../../../client/mxcToHttp';
+import { TrellisSettingsPage } from '../trellis'; // trellis
 
 export enum SettingsPages {
   GeneralPage,
@@ -52,6 +53,7 @@ export enum SettingsPages {
   EmojisStickersPage,
   DeveloperToolsPage,
   AboutPage,
+  TrellisPage, // trellis
 }
 
 type SettingsMenuItem = {
@@ -67,6 +69,11 @@ const useSettingsMenuItems = (): SettingsMenuItem[] =>
         page: SettingsPages.GeneralPage,
         name: 'General',
         icon: Icons.Setting,
+      },
+      /* trellis */ {
+        page: SettingsPages.TrellisPage,
+        name: 'Trellis',
+        icon: Icons.Category,
       },
       {
         page: SettingsPages.AccountPage,
@@ -263,6 +270,9 @@ export function Settings({ initialPage, requestClose }: SettingsProps) {
         <DeveloperTools requestClose={handlePageRequestClose} />
       )}
       {activePage === SettingsPages.AboutPage && <About requestClose={handlePageRequestClose} />}
+      {activePage === SettingsPages.TrellisPage /* trellis */ && (
+        <TrellisSettingsPage requestClose={handlePageRequestClose} />
+      )}
     </PageRoot>
   );
 }

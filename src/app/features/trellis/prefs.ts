@@ -7,6 +7,9 @@ Same shape as the prototype's prefs object, so what is stored in the account dat
 */
 import { atom, PrimitiveAtom, WritableAtom } from 'jotai';
 import { DEFAULTS, TopicParams } from './topics';
+import { BUDGET_DEFAULTS, BudgetPrefs, clampBudget } from './budget';
+
+export type { BudgetPrefs } from './budget';
 
 export const PREFS_ACCOUNT_DATA_TYPE = 'app.matrix-overview.prefs';
 
@@ -18,8 +21,6 @@ export type TopicPrefs = TopicParams & {
   /** Show next to each message why it is in its topic. */
   why: boolean;
 };
-
-export type BudgetPrefs = { top: number; min: number; fall: number; dm: number };
 
 export type TrellisPrefs = {
   /** Space ids, in the order the user arranged them. */
@@ -55,7 +56,7 @@ export const freshPrefs = (): TrellisPrefs => ({
   rvisits: {},
   visits: {},
   collapsed: [],
-  budget: { top: 8, min: 2, fall: 80, dm: 4 },
+  budget: { ...BUDGET_DEFAULTS },
   topics: topicDefaults(),
   base: 'https://app.element.io/#/room/',
 });
@@ -67,7 +68,7 @@ export function loadPrefs(stored: unknown): TrellisPrefs {
   };
   const { dmMap, ...rest } = o;
   const p: TrellisPrefs = { ...freshPrefs(), ...rest };
-  p.budget = { ...freshPrefs().budget, ...(o.budget || {}) };
+  p.budget = clampBudget(o.budget);
   p.topics = { ...topicDefaults(), ...(o.topics || {}) };
   if (dmMap) {
     p.extra = { ...p.extra };
