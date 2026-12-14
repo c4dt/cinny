@@ -96,6 +96,15 @@ composer, settings).
     a stylesheet present only on `/trellis/`; folders get no ring) and draws a faint curve
     from the icon (`data-id`, set by Cinny's `SpaceTabs`) to the section, only while both ends are
     in view. Pure helpers in `links.ts`. No Cinny file edited for this.
+  - Clicks on a space icon (owner's request, 14 Dec 2026): the first click goes to the
+    overview, scrolls the space into view and opens its first unread room (DMs, rooms, then
+    sub-spaces, as listed; `firstUnread()` in `sidebarModel.ts`), opening collapsed sections
+    on the way; with nothing unread it only scrolls. The next click on the same icon is
+    Cinny's (its view of the space); after that, or after a click anywhere else, the count
+    starts afresh. `useSpaceIconClicks()` in `cinnyOverview.tsx` (mounted by `TrellisTab`,
+    so it works from every page) catches the click on the document before React sees it and
+    hands the space id to the overview (`useSpaceFocus()`). Folder icons are left alone. No
+    Cinny file edited for this.
   - Prefs are in localStorage `mxov.prefs.<user id>` and synced with account data
     `app.matrix-overview.prefs` (what the account holds wins when it changes; local changes
     are written back after 1.5 s).

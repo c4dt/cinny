@@ -313,6 +313,50 @@ expect(
     (await row(ROOM, SPACE).locator('[aria-label="pinned"]').count()) === 1,
   'and the overview still has the pin and the filed DM'
 );
+
+// ---- a click on a space's icon in the icon bar ----
+await row(DM, SPACE).locator('button').first().click();
+await p.waitForTimeout(1500);
+const bob = await login('bob');
+await api(bob, 'PUT', `/rooms/${encodeURIComponent(ROOM)}/send/m.room.message/icon${Date.now()}`, {
+  msgtype: 'm.text',
+  body: 'one more thing about Saturday',
+});
+await api(bob, 'POST', '/logout', {});
+await p.waitForTimeout(3000);
+expect(
+  (await row(ROOM, SPACE).getAttribute('data-unread')) === 'true' &&
+    (await row(ROOM, SPACE).getAttribute('data-selected')) === 'false',
+  'a new message makes the room unread while another one is open'
+);
+const spaceIcon = p.locator(`[data-id="${SPACE}"]`);
+await spaceIcon.click();
+await p.waitForTimeout(2500);
+expect(
+  decodeURIComponent(p.url()).includes('/trellis/' + ROOM) &&
+    (await row(ROOM, SPACE).getAttribute('data-selected')) === 'true',
+  "a click on the space's icon stays in the overview and opens its first unread room"
+);
+const inView = await p.locator(`[data-space-block="${SPACE}"]`).evaluate((e) => {
+  const r = e.getBoundingClientRect();
+  return r.top >= 0 && r.top < window.innerHeight;
+});
+expect(inView, 'and the space is in view');
+await p.screenshot({ path: S + '/space-icon-first-click.png' });
+await spaceIcon.click();
+await p.waitForTimeout(2500);
+expect(
+  !new URL(p.url()).pathname.startsWith('/trellis/'),
+  `a second click on the same icon opens Cinny's view of the space (${new URL(p.url()).pathname})`
+);
+await p.screenshot({ path: S + '/space-icon-second-click.png' });
+await spaceIcon.click();
+await p.waitForTimeout(2500);
+expect(
+  new URL(p.url()).pathname === '/trellis/' || decodeURIComponent(p.url()).includes('/trellis/!'),
+  "from Cinny's view, one more click on the icon leads back to the overview"
+);
+
 await api(token, 'POST', '/logout', {});
 console.log('screenshots in ' + S);
 console.log([...new Set(errors)].slice(0, 12).join('\n'));

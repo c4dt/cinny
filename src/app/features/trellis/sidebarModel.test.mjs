@@ -11,10 +11,12 @@ import {
   OTHER_SECTION,
   buildModel,
   decay,
+  firstUnread,
   moveSpace,
   pick,
   recordVisit,
   sectionBudget,
+  sectionPath,
   sectionRooms,
   setExtraSpace,
   togglePin,
@@ -229,4 +231,31 @@ test('sectionBudget: first space gets top and dm, later ones fall off, with floo
   assert.deepEqual(sectionBudget(BUDGET, 2), { rooms: 5, dms: 3 });
   assert.deepEqual(sectionBudget(BUDGET, 20), { rooms: 2, dms: 1 });
   assert.deepEqual(sectionBudget({ ...BUDGET, dm: 0 }, 0), { rooms: 8, dms: 1 });
+});
+
+test('firstUnread: DMs, then rooms, alphabetically, then sub-spaces; sectionPath finds a section', () => {
+  const model = buildModel(
+    mapOf(
+      space('s', 'Space', ['a', 'b', 'd', 'sub']),
+      space('sub', 'Sub', ['c']),
+      space('quiet', 'Quiet', ['e']),
+      room('a', 'Alpha'),
+      room('b', 'Beta', { unread: 2 }),
+      room('c', 'Gamma', { dot: true }),
+      room('d', 'Zoe', { dm: true, unread: 1 }),
+      room('e', 'Echo')
+    ),
+    prefs({ order: ['s', 'quiet'] })
+  );
+  const [s, quiet] = model.sections;
+  assert.deepEqual(firstUnread(s), { roomId: 'd', path: ['s'] });
+  s.dms = [];
+  assert.deepEqual(firstUnread(s), { roomId: 'b', path: ['s'] });
+  s.rooms = s.rooms.filter((r) => r.id !== 'b');
+  assert.deepEqual(firstUnread(s), { roomId: 'c', path: ['s', 'sub'] });
+  assert.equal(firstUnread(quiet), undefined);
+
+  assert.deepEqual(ids(sectionPath(model.sections, 'sub')), ['s', 'sub']);
+  assert.deepEqual(ids(sectionPath(model.sections, 'quiet')), ['quiet']);
+  assert.equal(sectionPath(model.sections, 'nope'), undefined);
 });

@@ -4,9 +4,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 With cinny.ts and cinnyMessages.tsx, one of the three Trellis files that import from Cinny.
 */
-import React, { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, Route, useMatch, useNavigate, useParams } from 'react-router-dom';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { Box, Icon, IconButton, Icons, Scroll, Text } from 'folds';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
 import { AccountDataEvent } from 'neurone/lib/api/types';
@@ -57,7 +57,7 @@ import {
   TrellisPrefs,
 } from './prefs';
 import type { OverviewRoom } from './sidebarModel';
-import { BarItem, moveInSidebar } from './links';
+import { BarItem, flattenSidebar, moveInSidebar } from './links';
 import {
   BUDGET_ROWS,
   BudgetPreview,
@@ -187,29 +187,6 @@ export function trellisRoute(overview: ReactNode, mobile: boolean) {
   );
 }
 
-/** The entry in Cinny's icon sidebar that opens the overview. */
-export function TrellisTab() {
-  const navigate = useNavigate();
-  const selected = !!useMatch({ path: TRELLIS_PATH, caseSensitive: true, end: false });
-
-  return (
-    <SidebarItem active={selected}>
-      <SidebarItemTooltip tooltip="Overview">
-        {(triggerRef) => (
-          <SidebarAvatar
-            as="button"
-            ref={triggerRef}
-            outlined
-            onClick={() => navigate(TRELLIS_PATH)}
-          >
-            <Icon src={Icons.Category} filled={selected} />
-          </SidebarAvatar>
-        )}
-      </SidebarItemTooltip>
-    </SidebarItem>
-  );
-}
-
 /* ---------- the space icon bar ---------- */
 
 export type SidebarOrder = {
@@ -252,6 +229,83 @@ export function useSidebarOrder(): SidebarOrder {
   );
 
   return { items, move };
+}
+
+/* ---------- clicks on the space icons ---------- */
+
+/* the space whose icon was clicked, until the overview has shown it */
+const spaceFocusAtom = atom<string | undefined>(undefined);
+
+/** The space the overview is asked to show (its icon was clicked), and how to say "done". */
+export function useSpaceFocus(): [string | undefined, () => void] {
+  const [spaceId, setSpaceId] = useAtom(spaceFocusAtom);
+  const done = useCallback(() => setSpaceId(undefined), [setSpaceId]);
+  return [spaceId, done];
+}
+
+/**
+ * The first click on a space's icon in Cinny's icon bar goes to the overview (which then
+ * shows that space and opens its first unread room); only the next click on the same icon
+ * reaches Cinny and opens the space the usual way. After that, or after a click anywhere
+ * else, the count starts afresh.
+ *
+ * Cinny's SpaceTabs is not edited for this: the click is caught on the document before
+ * React sees it. The icon is `[data-id="<space id>"]`, as for the lines in SpaceLinks.tsx.
+ */
+function useSpaceIconClicks() {
+  const navigate = useNavigate();
+  const onTrellis = !!useMatch({ path: TRELLIS_PATH, caseSensitive: true, end: false });
+  const { items } = useSidebarOrder();
+  const setFocus = useSetAtom(spaceFocusAtom);
+  const lastClicked = useRef<string>();
+
+  useEffect(() => {
+    const spaces = new Set(flattenSidebar(items));
+    const onClick = (evt: MouseEvent) => {
+      const icon = evt.target instanceof Element ? evt.target.closest('[data-id]') : null;
+      const spaceId = icon?.getAttribute('data-id');
+      if (!spaceId || !spaces.has(spaceId)) {
+        lastClicked.current = undefined;
+        return;
+      }
+      if (lastClicked.current === spaceId) {
+        /* the second click is Cinny's; a third one comes back to the overview */
+        lastClicked.current = undefined;
+        return;
+      }
+      lastClicked.current = spaceId;
+      evt.preventDefault();
+      evt.stopPropagation();
+      setFocus(spaceId);
+      if (!onTrellis) navigate(TRELLIS_PATH);
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [items, onTrellis, navigate, setFocus]);
+}
+
+/** The entry in Cinny's icon sidebar that opens the overview. */
+export function TrellisTab() {
+  useSpaceIconClicks();
+  const navigate = useNavigate();
+  const selected = !!useMatch({ path: TRELLIS_PATH, caseSensitive: true, end: false });
+
+  return (
+    <SidebarItem active={selected}>
+      <SidebarItemTooltip tooltip="Overview">
+        {(triggerRef) => (
+          <SidebarAvatar
+            as="button"
+            ref={triggerRef}
+            outlined
+            onClick={() => navigate(TRELLIS_PATH)}
+          >
+            <Icon src={Icons.Category} filled={selected} />
+          </SidebarAvatar>
+        )}
+      </SidebarItemTooltip>
+    </SidebarItem>
+  );
 }
 
 /* ---------- layout ---------- */
