@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // Needs: the test Synapse running (`devbox run synapse`), Cinny's dev server (`npm start`,
-// port 8080) and Google Chrome. Run with `devbox run e2e`, which installs playwright-core
+// port 8080, or the address named in APP) and Google Chrome. Run with `devbox run e2e`, which installs playwright-core
 // into trellis-e2e/node_modules (its own package.json, so the root one stays as upstream
 // has it) and runs this file.
 // Seeds a fresh room (or uses the one named in ROOM, which must be freshly seeded), signs in
@@ -18,6 +18,7 @@ const expect = (ok, what) => {
   console.log((ok ? 'ok   ' : 'FAIL ') + what);
   if (!ok) failures.push(what);
 };
+const APP = process.env.APP || 'http://127.0.0.1:8080';
 const ROOM = process.env.ROOM || (await seedRoom());
 console.log('room', ROOM);
 const { space: SPACE, sub: SUB, subRoom: SUB_ROOM } = await seedSpace(ROOM);
@@ -36,7 +37,7 @@ p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 p.on('console', (m) => {
   if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 400));
 });
-await p.goto('http://127.0.0.1:8080/login/' + encodeURIComponent('http://127.0.0.1:8008') + '/');
+await p.goto(APP + '/login/' + encodeURIComponent('http://127.0.0.1:8008') + '/');
 await p.locator('input[name=usernameInput]').fill('alice');
 await p.locator('input[name=passwordInput]').fill('pass1234');
 await p.getByRole('button', { name: 'Login' }).click();
@@ -46,7 +47,7 @@ console.log('url after login', p.url());
 expect(new URL(p.url()).pathname === '/trellis/', 'signing in lands on the Trellis overview');
 
 // ---- the overview sidebar ----
-await p.goto('http://127.0.0.1:8080/trellis/');
+await p.goto(APP + '/trellis/');
 await p.waitForTimeout(5000);
 await p.screenshot({ path: S + '/overview.png' });
 const row = (roomId, sectionId) =>
@@ -71,10 +72,7 @@ await header(SPACE)
   .click();
 await p.getByRole('button', { name: 'Move to top' }).click();
 await p.waitForTimeout(3000);
-const firstSection = await p
-  .locator('[data-space-block]')
-  .first()
-  .getAttribute('data-space-block');
+const firstSection = await p.locator('[data-space-block]').first().getAttribute('data-space-block');
 expect(firstSection === SPACE, '"Move to top" puts the space first in the overview');
 const bar = await api(
   token,
@@ -82,9 +80,9 @@ const bar = await api(
   `/user/${encodeURIComponent(ME)}/account_data/in.cinny.spaces`
 ).catch(() => ({}));
 expect(bar.sidebar?.[0] === SPACE, 'and first in the icon bar (in.cinny.spaces)');
-const firstIcon = await p.locator('[data-id]').evaluateAll((els) =>
-  els.map((e) => e.getAttribute('data-id')).find((id) => id.startsWith('!'))
-);
+const firstIcon = await p
+  .locator('[data-id]')
+  .evaluateAll((els) => els.map((e) => e.getAttribute('data-id')).find((id) => id.startsWith('!')));
 expect(firstIcon === SPACE, 'the icon bar shows it first');
 const rail = await p
   .locator(`[data-space-block="${SPACE}"]`)
@@ -137,8 +135,47 @@ expect(
   'pins, extra spaces and collapsed sections are written to account data'
 );
 
+/* What a new sign-in is told about the room: notification counts of the main timeline and
+   of each thread. The filter differs on every call, because the server keeps the answer
+   to an initial sync for a while. */
+let syncs = 0;
+const serverUnread = async () => {
+  syncs += 1;
+  const filter = {
+    room: { rooms: [ROOM], timeline: { limit: syncs, unread_thread_notifications: true } },
+  };
+  const joined = (
+    await api(token, 'GET', `/sync?timeout=0&filter=${encodeURIComponent(JSON.stringify(filter))}`)
+  ).rooms?.join?.[ROOM];
+  const threads = Object.values(joined?.unread_thread_notifications ?? {});
+  return {
+    main: joined?.unread_notifications?.notification_count ?? 0,
+    threads: threads.reduce((sum, t) => sum + (t.notification_count ?? 0), 0),
+  };
+};
+const unreadBefore = await serverUnread();
+expect(
+  unreadBefore.main > 0 &&
+    unreadBefore.threads > 0 &&
+    (await row(ROOM, SPACE).getAttribute('data-unread')) === 'true',
+  `before it is opened, the room has unread messages, in threads too (${JSON.stringify(
+    unreadBefore
+  )})`
+);
+
 await row(ROOM, SPACE).locator('button').first().click();
 await p.waitForTimeout(6000);
+const unreadAfter = await serverUnread();
+expect(
+  unreadAfter.main === 0 && unreadAfter.threads === 0,
+  `opening the room marks it as read on the server, threads included (${JSON.stringify(
+    unreadAfter
+  )})`
+);
+expect(
+  (await row(ROOM, SPACE).getAttribute('data-unread')) === 'false',
+  'the overview no longer marks it as unread'
+);
 expect(
   decodeURIComponent(p.url()).includes('/trellis/' + ROOM),
   'clicking the room opens it beside the overview'

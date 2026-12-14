@@ -69,7 +69,8 @@ composer, settings).
   8008). With `devbox run start` running too, `devbox run e2e` installs `playwright-core`
   (own `package.json` there, so the root one stays as upstream has it) and runs
   `check.mjs`: it seeds a room, a space, a DM (`seed.mjs`), signs in as alice in Chrome and
-  checks the landing page, the overview and the topic stack. Run it after an upstream
+  checks the landing page, the overview, the read receipt and the topic stack (`APP=<address>`
+  if the dev server is not on port 8080). Run it after an upstream
   merge. The console errors about URL previews and key backup come from the test server,
   not from Trellis. Start afresh: `kill $(cat trellis-e2e/.synapse/homeserver.pid)` and
   delete `trellis-e2e/.synapse`.
@@ -103,6 +104,11 @@ composer, settings).
   - Not ported: dragging spaces to reorder them, the topic sliders (the values can only be
     changed in account data for now), the "why" switch, sample mode, the "Open in Element"
     link.
+  - Read receipt (14 Dec 2026): `useMarkRoomRead()` in `cinny.ts` sends its own receipt
+    without a thread id (it covers the main timeline and all threads) instead of using
+    Cinny's `useMarkAsRead()`. Cinny's always carries `thread_id: "main"`, which the server
+    refuses (400) when the room's newest event is a thread reply, as it mostly is with
+    topic replies; the room then looked read here and unread on every other sign-in.
   - Known gaps: a message being sent shows only once the server has it (the stack does not
     render Cinny's `OutboxView`); answering a message of another thread from inside a topic
     uses the topic's thread, not that message's; Cinny's own links to a room (search,

@@ -280,11 +280,18 @@ export function TopicStack({ timeline, focusRef }: TopicStackProps) {
   /* back to the default when the stack goes away */
   useEffect(() => () => setComposeTarget('topic'), [setComposeTarget]);
 
-  /* read receipt: when the room is opened, and for messages arriving while it is visible */
+  /* read receipt: when the room is opened, for messages arriving while it is visible, and
+     when the page comes back into view */
   const markRead = useMarkRoomRead();
   const latestMessageId = msgs[msgs.length - 1]?.id;
   useEffect(() => {
-    if (latestMessageId && document.visibilityState === 'visible') markRead();
+    if (!latestMessageId) return undefined;
+    const markIfVisible = () => {
+      if (document.visibilityState === 'visible') markRead();
+    };
+    markIfVisible();
+    document.addEventListener('visibilitychange', markIfVisible);
+    return () => document.removeEventListener('visibilitychange', markIfVisible);
   }, [latestMessageId, markRead]);
 
   /* ---- render ---- */

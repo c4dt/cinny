@@ -141,6 +141,7 @@ export function TrellisOverview() {
         key={`${path}:${room.id}`}
         className={css.Line}
         data-selected={room.id === selected}
+        data-unread={unread}
         data-room-id={room.id}
         data-section-id={sectionId}
       >

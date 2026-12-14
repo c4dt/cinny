@@ -8,20 +8,31 @@ from here. When an upstream merge changes a Cinny API, the fix belongs in these 
 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+import { MessageEventWithoutRoomId, ReceiptType } from 'neurone/lib/api/types';
+import { parseMatrixResp } from 'neurone/lib/matrix-request';
+import {
+  getMessages,
+  GetMessagesOK,
+  postReceiptEventId,
+  PostReceiptEventIdOK,
+} from 'neurone/lib/api/matrix/client/v3/rooms';
+import { ClientContext } from '../../../client/context';
+import { ReadMarker } from '../../../client/ReadMarker';
+import { getReadReceiptId } from '../../../client/storage/collections';
 import { Timeline } from '../../../client/room';
 import {
   DecryptionManager,
   EventDecryptionIdle,
   EventDecryptionSuccess,
 } from '../../../client/decryption';
-import { MessageEvent } from '../../../types/matrix/room';
+import { MessageEvent, ThreadId } from '../../../types/matrix/room';
 import { useClient } from '../../hooks/useClient';
 import { useRoom } from '../../hooks/useRoom';
 import { useIgnoredUsers } from '../../hooks/useIgnoredUsers';
 import { useRoomMembersAPI, useRoomMembersAPIWithCache } from '../../hooks/useRoomMembers';
 import { useUserReadReceipt } from '../../hooks/useReadReceipt';
-import { useMarkAsRead } from '../../hooks/useMarkAsRead';
+import { useObservableValue } from '../../hooks/useObservableValue';
+import { useSetting } from '../../state/hooks/settings';
 import { getLatestEditEvent } from '../../utils/room';
 import { useTimelineBatch, useTimelineRelations } from '../room/hooks/useTimeline';
 import { ComposeTarget, composeTargetAtomFor, topicStartsAtomFor } from './compose';
@@ -260,10 +271,75 @@ export function useReadUpToTs(): number | undefined {
   return useUserReadReceipt()?.ts;
 }
 
-/** Marks the room as read up to its latest message, the way Cinny does it. */
+const hasCount = (n?: { unread: { notification_count?: number; highlight_count?: number } }) =>
+  !!n && ((n.unread.notification_count ?? 0) > 0 || (n.unread.highlight_count ?? 0) > 0);
+
+/* Id of the room's newest event on the server. Cinny's store only keeps the events it
+   shows, which may not include the newest one. */
+async function newestEventId(ct: ClientContext, roomId: string): Promise<string | undefined> {
+  try {
+    const resp = await ct.requestAuthJSON(
+      getMessages({ pathParams: { roomId }, searchParams: { limit: 1, dir: 'b' } })
+    );
+    const [err, result] = await parseMatrixResp<GetMessagesOK>(resp);
+    return err ? undefined : result.chunk[0]?.event_id;
+  } catch {
+    return undefined;
+  }
+}
+
+/* Sends one read receipt without a thread id for the room's newest event. Such a receipt
+   covers the main timeline and every thread, so the room is read on all the user's
+   sign-ins. Cinny's ReadMarker always sends a thread id ("main" for the room), and the
+   server refuses that when the newest event is a thread reply, as it mostly is here:
+   topic replies are thread replies. */
+async function markRoomRead(ct: ClientContext, roomId: string, type: ReceiptType): Promise<void> {
+  /* the counts and receipts are only known after the first sync */
+  if (ct.firstSync.read) return;
+  const me = ct.session.userId;
+  const shown = ct.roomToLatestEvent.read.get(roomId);
+  const mainId = getReadReceiptId(roomId, me, ThreadId.Main);
+  const receipt = ct.userReadReceipt.read.find((r) => r.id === mainId);
+  const threads = ct.threadNotifications.read.filter((n) => n.roomId === roomId);
+  const counted =
+    hasCount(ct.notifications.read.find((n) => n.id === roomId)) || threads.some(hasCount);
+  if (!counted && receipt && shown && !ReadMarker.hasUnread(receipt, shown, me)) return;
+
+  const eventId = (await newestEventId(ct, roomId)) ?? shown?.event_id;
+  if (!eventId) return;
+  const resp = await ct.requestAuthJSON(
+    postReceiptEventId({ pathParams: { roomId, receiptType: type, eventId }, body: {} })
+  );
+  const [err] = await parseMatrixResp<PostReceiptEventIdOK>(resp);
+  if (err) throw new Error(err.data.error ?? err.data.errcode ?? 'receipt refused');
+
+  /* the same in Cinny's store, so the marks go without waiting for the next sync */
+  await ct.storage.readReceipt.write.put({
+    id: mainId,
+    roomId,
+    userId: me,
+    type,
+    eventId,
+    ts: Date.now(),
+    threadId: ThreadId.Main,
+  });
+  await ct.storage.unreadNotifications.write.delete(roomId);
+  if (threads.length > 0) {
+    await ct.storage.unreadThreadNotifications.write.deleteMultiple(threads.map((n) => n.id));
+  }
+}
+
+/**
+ * Marks the room, threads included, as read up to its newest message. The function is a
+ * new one once the first sync is done, so an effect that depends on it runs again then.
+ */
 export function useMarkRoomRead(): () => void {
-  const markAsRead = useMarkAsRead(useRoom());
+  const ct = useClient();
+  const roomId = useRoom();
+  const [hideActivity] = useSetting('hideActivity');
+  const syncing = useObservableValue(ct.firstSync);
   return useCallback(() => {
-    markAsRead().catch(() => undefined);
-  }, [markAsRead]);
+    if (syncing) return;
+    markRoomRead(ct, roomId, hideActivity ? 'm.read.private' : 'm.read').catch(() => undefined);
+  }, [ct, roomId, hideActivity, syncing]);
 }
