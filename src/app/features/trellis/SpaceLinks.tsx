@@ -13,7 +13,7 @@ when the header is scrolled out, at the top of the section's visible part.
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { color as theme } from 'folds';
-import { boxCss, fadedColor, NO_RING_IN_BOX_CSS, ringCss, splinePath } from './links';
+import { boxCss, FADE_CSS, fadedColor, NO_RING_IN_BOX_CSS, ringCss, splinePath } from './links';
 
 /* how far the ring (ringCss) reaches out of the icon; lines start at its edge */
 const RING_OUT = 5;
@@ -141,6 +141,7 @@ export function SpaceLinks({ links }: { links: SpaceLink[] }) {
       ...links.filter((l) => l.iconId === l.spaceId).map((l) => ringCss(l.spaceId, colorOf(l))),
       ...links.map((l) => boxCss(l.spaceId, colorOf(l))),
       NO_RING_IN_BOX_CSS,
+      FADE_CSS,
     ].join('\n');
   }, [links, inView]);
 

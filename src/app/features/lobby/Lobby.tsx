@@ -19,7 +19,7 @@ import { parseMatrixResp } from 'neurone/lib/matrix-request';
 import { ObjectReader } from 'neurone/lib/utils';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
 import { useSpace } from '../../hooks/useSpace';
-import { TrellisLobbySpaces } from '../trellis'; // trellis
+import { TrellisLobbySpaces, useTrellisLobbySections } from '../trellis'; // trellis
 import { Page, PageContent, PageContentCenter, PageHeroSection } from '../../components/page';
 import {
   HierarchyItem,
@@ -214,7 +214,7 @@ export function Lobby() {
   );
 
   const [draggingItem, setDraggingItem] = useState<HierarchyItem>();
-  const hierarchy = useSpaceHierarchy(
+  const allSections = useSpaceHierarchy(
     spaceId,
     useCallback(
       (childId) =>
@@ -223,6 +223,7 @@ export function Lobby() {
       [closedCategories, spaceId, draggingItem]
     )
   );
+  const hierarchy = useTrellisLobbySections(spaceId, allSections); // trellis
 
   const virtualizer = useVirtualizer({
     count: hierarchy.length,

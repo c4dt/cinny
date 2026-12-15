@@ -559,6 +559,28 @@ export function useTrellisOwnRooms<T extends { spaceItem: { roomId: string } }>(
   );
 }
 
+/**
+ * For Cinny's Lobby.tsx: of the lobby's sections (one per space and sub-space) only the
+ * space's own ("Rooms"), so the joined sub-spaces are listed by TrellisLobbySpaces without
+ * their rooms. A direct sub-space the user has not joined keeps its section: that is where
+ * it can be joined.
+ */
+export function useTrellisLobbySections<T extends { space: { roomId: string; parentId?: string } }>(
+  spaceId: string,
+  hierarchy: T[]
+): T[] {
+  const allRooms = useAtomValue(allRoomsAtom);
+  return useMemo(
+    () =>
+      hierarchy.filter(
+        ({ space }) =>
+          space.roomId === spaceId ||
+          (space.parentId === spaceId && !allRooms.includes(space.roomId))
+      ),
+    [spaceId, hierarchy, allRooms]
+  );
+}
+
 /** The spaces above a sub-space, top-most first. Of several parents, the one the user came
     through (unfolded in the icon bar) is taken, else the first by name. */
 function useParentSpaces(spaceId: string): string[] {

@@ -93,6 +93,13 @@ export function boxCss(spaceId: string, color: string): string {
 export const NO_RING_IN_BOX_CSS =
   '[data-space-box] [data-id][data-id][data-id] { box-shadow: none; }';
 
+/** How long a ring or rectangle takes to fade when its section comes into or leaves view. */
+export const FADE_MS = 600;
+
+/** CSS making the rings and rectangles change color slowly instead of at once. */
+export const FADE_CSS = `[data-id] { transition: box-shadow ${FADE_MS}ms ease; }
+[data-space-box] { transition: border-color ${FADE_MS}ms ease; }`;
+
 /** The color for the ring or rectangle of a space whose section is not in view. */
 export const fadedColor = (color: string): string =>
   `color-mix(in srgb, ${color} 30%, transparent)`;
