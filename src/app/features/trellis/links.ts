@@ -100,6 +100,15 @@ export const FADE_MS = 600;
 export const FADE_CSS = `[data-id] { transition: box-shadow ${FADE_MS}ms ease; }
 [data-space-box] { transition: border-color ${FADE_MS}ms ease; }`;
 
+/** A very faint tint of the space's color, behind its section in the overview. */
+export const underlayColor = (color: string): string =>
+  `color-mix(in srgb, ${color} 10%, transparent)`;
+
+/** How long, and in which tint, a section lights up after a click on its space's icon. */
+export const FLASH_MS = 500;
+export const flashColor = (color: string): string =>
+  `color-mix(in srgb, ${color} 55%, transparent)`;
+
 /** The color for the ring or rectangle of a space whose section is not in view. */
 export const fadedColor = (color: string): string =>
   `color-mix(in srgb, ${color} 30%, transparent)`;

@@ -106,7 +106,8 @@ composer, settings).
     by `useSidebarOrder()` in `cinnyOverview.tsx`), and the space menu's moves write that
     order, so both columns always agree and the lines never cross (a space in a folder
     moves with its folder). `prefs.order` now only orders sub-spaces and spaces not in the
-    bar. Each top-level section has a rail in its color (`SPACE_COLORS` in `links.ts`, 9
+    bar. Each top-level section has a rail in its color and a very faint underlay of it
+    (`underlayColor()`, 10 %) (`SPACE_COLORS` in `links.ts`, 9
     pastel, clearly different hues, given by position so neighbours always differ; Cinny's own
     `colorMXID` was dropped: only 8 colors, several close blues and greens, and neighbours
     could match), and `SpaceLinks.tsx` rings each space's icon in its color (`ringCss()`,
@@ -117,7 +118,11 @@ composer, settings).
     overview, scrolls the space into view, opens its first unread room (DMs, rooms, then
     sub-spaces, as listed; `firstUnread()` in `sidebarModel.ts`; collapsed sections on the
     way are opened; with nothing unread it only scrolls) and unfolds the space's sub-spaces
-    as smaller icons below it in the icon bar. The next click on the same icon opens
+    as smaller icons below it in the icon bar. The list is scrolled so that the section's
+    header is level with the clicked icon, as far as the list can scroll (best effort: no
+    empty room is added above or below the list; `alignWithIcon()` in
+    `TrellisOverview.tsx`). After scrolling, the section flashes in the
+    space's color for 0.5 s (`FLASH_MS`, `flashColor()`; for a sub-space its header). The next click on the same icon opens
     Cinny's view of that space alone; after that, or after a click anywhere else, the
     count starts afresh. Sub-space icons work the same way (first click: the sub-space in
     the overview, and its own sub-spaces unfold; second: Cinny's view of it). Only one

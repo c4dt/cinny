@@ -20,7 +20,14 @@ import {
   useSidebarOrder,
   useSpaceFocus,
 } from './cinnyOverview';
-import { flattenSidebar, iconIdFor, spaceColorAt } from './links';
+import {
+  FLASH_MS,
+  flashColor,
+  flattenSidebar,
+  iconIdFor,
+  spaceColorAt,
+  underlayColor,
+} from './links';
 import { SpaceLink, SpaceLinks } from './SpaceLinks';
 import {
   buildModel,
@@ -59,6 +66,32 @@ function Count({ count, highlight }: { count: number; highlight?: boolean }) {
       </Text>
     </Badge>
   );
+}
+
+/**
+ * Scrolls the room list so that the section's header is level with its icon in the icon bar
+ * (a sub-space's own icon, else the top-level space's or its folder's), as far as the list
+ * can scroll: it never shows empty room above its first or below its last row. Without an
+ * icon the section goes to the top.
+ */
+function alignWithIcon(place: Element, iconId?: string) {
+  const spaceId = place.getAttribute('data-space-block') ?? place.getAttribute('data-section');
+  const header = (spaceId && byAttr('data-section', spaceId, place)) || place;
+  const icon =
+    (spaceId && byAttr('data-sub-space', spaceId)) || (iconId && byAttr('data-id', iconId));
+  let scroller = place.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+    scroller = scroller.parentElement;
+  if (!icon || !scroller) {
+    place.scrollIntoView({ block: 'start' });
+    return;
+  }
+  const centre = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.top + r.height / 2;
+  };
+  /* the browser keeps scrollTop within what the list has */
+  scroller.scrollTop += centre(header) - centre(icon);
 }
 
 export function TrellisOverview() {
@@ -108,7 +141,7 @@ export function TrellisOverview() {
   /* A click on a space's icon in the icon bar: show the space (open it and the sub-spaces
      down to its first unread room, if they are collapsed), open that room, then scroll. */
   const [focus, focusDone] = useSpaceFocus();
-  const [reveal, setReveal] = useState<{ spaceId: string; roomId?: string }>();
+  const [reveal, setReveal] = useState<{ spaceId: string; iconId?: string; roomId?: string }>();
   useEffect(() => {
     if (!focus) return;
     focusDone();
@@ -128,8 +161,12 @@ export function TrellisOverview() {
       };
     });
     if (target) openRoom(target.roomId);
-    setReveal({ spaceId: focus, roomId: target?.roomId });
-  }, [focus, focusDone, model, setPrefs, openRoom]);
+    setReveal({
+      spaceId: focus,
+      iconId: iconIdFor(bar.items, chain[0].id),
+      roomId: target?.roomId,
+    });
+  }, [focus, focusDone, model, bar.items, setPrefs, openRoom]);
   /* after the render that opened the sections */
   useEffect(() => {
     if (!reveal) return;
@@ -137,7 +174,17 @@ export function TrellisOverview() {
     const block = byAttr('data-space-block', reveal.spaceId);
     const place = block ?? byAttr('data-section', reveal.spaceId);
     if (!place) return;
-    place.scrollIntoView({ block: 'start' });
+    alignWithIcon(place, reveal.iconId);
+    /* a short flash in the space's color: the whole section, or a sub-space's header */
+    const spaceColor = place.closest<HTMLElement>('[data-space-color]')?.dataset.spaceColor;
+    if (spaceColor)
+      place.animate(
+        [
+          { backgroundColor: flashColor(spaceColor) },
+          { backgroundColor: block ? underlayColor(spaceColor) : 'transparent' },
+        ],
+        { duration: FLASH_MS, easing: 'ease-out' }
+      );
     /* a long section: the room wins over the header */
     if (reveal.roomId) {
       const row = byAttr('data-room-id', reveal.roomId, block ?? place.parentElement ?? document);
@@ -438,7 +485,11 @@ export function TrellisOverview() {
             key={s.id}
             className={css.SpaceBlock}
             data-space-block={s.id}
-            style={{ borderLeftColor: spaceColorAt(i) }}
+            data-space-color={spaceColorAt(i)}
+            style={{
+              borderLeftColor: spaceColorAt(i),
+              backgroundColor: underlayColor(spaceColorAt(i)),
+            }}
           >
             {renderSection(s, topIds)}
           </div>

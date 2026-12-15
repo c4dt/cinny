@@ -88,6 +88,10 @@ const rail = await p
   .locator(`[data-space-block="${SPACE}"]`)
   .evaluate((e) => getComputedStyle(e).borderLeftWidth);
 expect(parseFloat(rail) > 0, 'the space has a colored rail');
+const underlay = await p
+  .locator(`[data-space-block="${SPACE}"]`)
+  .evaluate((e) => getComputedStyle(e).backgroundColor);
+expect(/\/ 0\.1\)/.test(underlay), `and a faint underlay in its color (${underlay})`);
 expect(
   (await p.locator(`path[data-space-link="${SPACE}"]`).count()) === 1,
   'a line links its icon to its section'
@@ -360,8 +364,48 @@ expect(
     (await row(ROOM, SPACE).getAttribute('data-selected')) === 'false',
   'a new message makes the room unread while another one is open'
 );
+/* a space further down: its section comes level with its icon, as far as the list scrolls */
+const levels = async (id) =>
+  p.evaluate((spaceId) => {
+    const centre = (e) => e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2;
+    const header = document.querySelector(`[data-section="${spaceId}"]`);
+    let list = header.parentElement;
+    while (!/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+    return {
+      off: Math.round(centre(header) - centre(document.querySelector(`[data-id="${spaceId}"]`))),
+      atEnd: list.scrollTop <= 0 || list.scrollTop >= list.scrollHeight - list.clientHeight - 1,
+    };
+  }, id);
+const blockIds = await p
+  .locator('[data-space-block]')
+  .evaluateAll((els) => els.map((e) => e.getAttribute('data-space-block')));
+for (const i of [3, 1]) {
+  const id = blockIds[i];
+  if (id && id !== SPACE && (await p.locator(`[data-id="${id}"]`).count()) === 1) {
+    await p.locator(`[data-id="${id}"]`).click();
+    await p.waitForTimeout(1500);
+    const level = await levels(id);
+    expect(
+      Math.abs(level.off) <= 3 || level.atEnd,
+      `a click on the icon of space ${
+        i + 1
+      } brings its section level with the icon (${JSON.stringify(level)})`
+    );
+    await p.screenshot({ path: S + `/space-level-${i + 1}.png` });
+  }
+}
+await row(DM, SPACE).locator('button').first().click();
+await p.waitForTimeout(1500);
 const spaceIcon = p.locator(`[data-id="${SPACE}"]`);
 await spaceIcon.click();
+await p.waitForTimeout(150);
+const flashes = await p
+  .locator(`[data-space-block="${SPACE}"]`)
+  .evaluate((e) => e.getAnimations().map((a) => a.effect.getTiming().duration));
+expect(
+  flashes.includes(500),
+  `a click on the space's icon flashes its section for 0.5 s (${flashes})`
+);
 await p.waitForTimeout(2500);
 expect(
   decodeURIComponent(p.url()).includes('/trellis/' + ROOM) &&
