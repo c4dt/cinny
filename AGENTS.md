@@ -40,6 +40,20 @@ composer, settings).
     `src/app/pages/AccountSelector.tsx` (account card, account switch),
     `src/app/pages/auth/login/loginUtil.ts`, `src/app/pages/auth/login/PasswordLoginForm.tsx`,
     `src/app/pages/auth/register/registerUtil.ts`. The Home tab still opens `/home/`.
+  - `src/app/pages/client/space/Space.tsx` (Cinny's view of a space): one import,
+    `useTrellisOwnRooms(...)` around `useSpaceJoinedHierarchy(spaceId)` (the room list
+    keeps only the space's own rooms) and `<TrellisSpaceNav>` just above the "Rooms"
+    category: "Parent spaces" and "Sub-spaces" with headings like "Rooms", each only if
+    there are any; a row opens that space. All in `cinnyOverview.tsx`.
+  - `src/app/features/lobby/Lobby.tsx`: one import, and the hero is wrapped in a `<div>`
+    that takes over `heroSectionRef` (its height is where the lobby's list starts) and
+    also holds `<TrellisLobbySpaces>`: "Parent Spaces" and "Sub Spaces" just above
+    "Rooms", as cards like the rooms' (Cinny's `RoomItemCard`: avatar, name, members,
+    topic, arrow to open). The lobby's own sections (sub-spaces with their rooms, below)
+    are untouched.
+  - `src/app/pages/client/sidebar/SpaceTabs.tsx`: one import, and both `<SpaceTab` call
+    sites read `<TrellisSpaceTab tab={SpaceTab}` (the same tab, followed by the icons of
+    its sub-spaces while they are unfolded).
   - `src/app/features/settings/Settings.tsx`: one import, `TrellisPage` at the end of the
     `SettingsPages` enum, a "Trellis" menu item after "General", and one render line for
     `TrellisSettingsPage` (in `cinnyOverview.tsx`; its controls are in
@@ -99,13 +113,24 @@ composer, settings).
     a stylesheet present only on `/trellis/`; folders get no ring) and draws a faint curve
     from the icon (`data-id`, set by Cinny's `SpaceTabs`) to the section, only while both ends are
     in view. Pure helpers in `links.ts`. No Cinny file edited for this.
-  - Clicking a space icon switches between the two views (restored 28 Dec 2026 from the
-    abandoned 15–16 Dec line): the first click is caught on the document before React
-    sees it (`useSpaceIconClicks()` in `cinnyOverview.tsx`, mounted by `TrellisTab`) and
-    goes to `/trellis/`, where the overview unfolds the space's section chain, opens its
-    first unread room and scrolls the header level with the icon (flash in the space's
-    color); the second click on the same icon reaches Cinny's `SpaceTab` and opens Cinny's
-    own view of the space. `firstUnread()` / `sectionPath()` in `sidebarModel.ts`.
+  - Clicks on a space icon (owner's request, 14 Dec 2026): the first click goes to the
+    overview, scrolls the space into view, opens its first unread room (DMs, rooms, then
+    sub-spaces, as listed; `firstUnread()` in `sidebarModel.ts`; collapsed sections on the
+    way are opened; with nothing unread it only scrolls) and unfolds the space's sub-spaces
+    as smaller icons below it in the icon bar. The next click on the same icon opens
+    Cinny's view of that space alone; after that, or after a click anywhere else, the
+    count starts afresh. Sub-space icons work the same way (first click: the sub-space in
+    the overview, and its own sub-spaces unfold; second: Cinny's view of it). Only one
+    top-level space is unfolded at a time, with one rectangle around its icon and those of
+    its sub-spaces (in the space's color on the overview, `boxCss()` in `links.ts`); the
+    icon inside has no ring of its own. Rings and rectangle are in full color only while
+    some of the space's section is in view in the overview, else faded (`fadedColor()`,
+    measured in `SpaceLinks.tsx`). `useSpaceIconClicks()` in `cinnyOverview.tsx`
+    (mounted by `TrellisTab`, so it works from every page) catches the click on the
+    document before React sees it and hands the space id to the overview
+    (`useSpaceFocus()`); the icons are `[data-id]` (Cinny's) and `[data-sub-space]`
+    (`SubSpaceTab`). Folder icons are left alone. The overview's space menu also has
+    "Open space" (Cinny's view of that space or sub-space).
   - Prefs are in localStorage `mxov.prefs.<user id>` and synced with account data
     `app.matrix-overview.prefs` (what the account holds wins when it changes; local changes
     are written back after 1.5 s).

@@ -19,6 +19,7 @@ import { parseMatrixResp } from 'neurone/lib/matrix-request';
 import { ObjectReader } from 'neurone/lib/utils';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
 import { useSpace } from '../../hooks/useSpace';
+import { TrellisLobbySpaces } from '../trellis'; // trellis
 import { Page, PageContent, PageContentCenter, PageHeroSection } from '../../components/page';
 import {
   HierarchyItem,
@@ -524,9 +525,12 @@ export function Lobby() {
                           height: virtualizer.getTotalSize(),
                         }}
                       >
-                        <PageHeroSection ref={heroSectionRef} style={{ paddingTop: 0 }}>
-                          <LobbyHero />
-                        </PageHeroSection>
+                        <div ref={heroSectionRef} /* trellis: the spaces are below the hero */>
+                          <PageHeroSection style={{ paddingTop: 0 }}>
+                            <LobbyHero />
+                          </PageHeroSection>
+                          <TrellisLobbySpaces spaceId={spaceId} />
+                        </div>
                         {vItems.map((vItem) => {
                           const item = hierarchy[vItem.index];
                           if (!item) return null;

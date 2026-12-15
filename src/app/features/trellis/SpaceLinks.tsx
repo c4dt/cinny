@@ -13,7 +13,7 @@ when the header is scrolled out, at the top of the section's visible part.
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { color as theme } from 'folds';
-import { ringCss, splinePath } from './links';
+import { boxCss, fadedColor, NO_RING_IN_BOX_CSS, ringCss, splinePath } from './links';
 
 /* how far the ring (ringCss) reaches out of the icon; lines start at its edge */
 const RING_OUT = 5;
@@ -77,11 +77,27 @@ function measure(links: SpaceLink[]): Drawn[] {
   return out;
 }
 
+/** The spaces with some of their section in view in the overview, as a sorted list. */
+function sectionsInView(links: SpaceLink[]): string[] {
+  return links
+    .filter(({ spaceId }) => {
+      const block = byAttr('data-space-block', spaceId);
+      if (!block) return false;
+      const br = block.getBoundingClientRect();
+      const bv = visibleBox(block);
+      return br.width > 0 && Math.max(br.top, bv.top) < Math.min(br.bottom, bv.bottom);
+    })
+    .map((l) => l.spaceId)
+    .sort();
+}
+
 const same = (a: Drawn[], b: Drawn[]) =>
   a.length === b.length && a.every((x, i) => x.d === b[i].d && x.color === b[i].color);
 
 export function SpaceLinks({ links }: { links: SpaceLink[] }) {
   const [drawn, setDrawn] = useState<Drawn[]>([]);
+  /* ids of the spaces whose section is in view; their icons are highlighted */
+  const [inView, setInView] = useState<string[]>([]);
 
   useEffect(() => {
     let frame = 0;
@@ -89,6 +105,8 @@ export function SpaceLinks({ links }: { links: SpaceLink[] }) {
       frame = 0;
       const next = measure(links);
       setDrawn((current) => (same(current, next) ? current : next));
+      const seen = sectionsInView(links);
+      setInView((current) => (current.join() === seen.join() ? current : seen));
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(draw);
@@ -113,16 +131,18 @@ export function SpaceLinks({ links }: { links: SpaceLink[] }) {
     };
   }, [links]);
 
-  /* a ring in the space's color around its icon; a folder holds several spaces, so it
-     gets none */
-  const rings = useMemo(
-    () =>
-      [
-        `:root { --trellis-ring-gap: ${theme.Background.Container}; }`,
-        ...links.filter((l) => l.iconId === l.spaceId).map((l) => ringCss(l.spaceId, l.color)),
-      ].join('\n'),
-    [links]
-  );
+  /* A ring in the space's color around its icon (a folder holds several spaces, so it gets
+     none), or, while its sub-spaces are unfolded, one rectangle around them all instead.
+     Faded for a space whose section is not in view. */
+  const rings = useMemo(() => {
+    const colorOf = (l: SpaceLink) => (inView.includes(l.spaceId) ? l.color : fadedColor(l.color));
+    return [
+      `:root { --trellis-ring-gap: ${theme.Background.Container}; }`,
+      ...links.filter((l) => l.iconId === l.spaceId).map((l) => ringCss(l.spaceId, colorOf(l))),
+      ...links.map((l) => boxCss(l.spaceId, colorOf(l))),
+      NO_RING_IN_BOX_CSS,
+    ].join('\n');
+  }, [links, inView]);
 
   return createPortal(
     <>
