@@ -429,6 +429,11 @@ expect(
   (await lobbyRow(SUB, 'sub').count()) === 1 && (await aboveRooms(lobbyRow(SUB, 'sub'))),
   'the lobby has the sub-space as a card under "Sub Spaces", above "Rooms"'
 );
+expect(
+  (await p.getByText('Trellis plain test', { exact: true }).count()) > 1 &&
+    (await p.getByText('weekly paper', { exact: true }).count()) === 0,
+  "the lobby lists the space's own room, and not the sub-space's room"
+);
 await p.screenshot({ path: S + '/space-icon-second-click.png' });
 await treeRow(SUB, 'sub').click();
 await p.waitForTimeout(2500);

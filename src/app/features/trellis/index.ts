@@ -8,6 +8,7 @@ export {
   TrellisSpaceNav,
   TrellisTab,
   trellisRoute,
+  useTrellisLobbySections,
   useTrellisOwnRooms,
 } from './cinnyOverview';
 export { TrellisOverview } from './TrellisOverview';

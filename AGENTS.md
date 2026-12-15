@@ -49,8 +49,11 @@ composer, settings).
     that takes over `heroSectionRef` (its height is where the lobby's list starts) and
     also holds `<TrellisLobbySpaces>`: "Parent Spaces" and "Sub Spaces" just above
     "Rooms", as cards like the rooms' (Cinny's `RoomItemCard`: avatar, name, members,
-    topic, arrow to open). The lobby's own sections (sub-spaces with their rooms, below)
-    are untouched.
+    topic, arrow to open). `useTrellisLobbySections(...)` (one more line, after
+    `useSpaceHierarchy`, whose result is renamed `allSections`) drops the lobby's own
+    sections of joined sub-spaces, so their rooms are not listed; a sub-space's rooms are
+    managed in its own lobby. A direct sub-space not yet joined keeps its section (it is
+    joined there).
   - `src/app/pages/client/sidebar/SpaceTabs.tsx`: one import, and both `<SpaceTab` call
     sites read `<TrellisSpaceTab tab={SpaceTab}` (the same tab, followed by the icons of
     its sub-spaces while they are unfolded).
@@ -121,7 +124,8 @@ composer, settings).
     top-level space is unfolded at a time, with one rectangle around its icon and those of
     its sub-spaces (in the space's color on the overview, `boxCss()` in `links.ts`); the
     icon inside has no ring of its own. Rings and rectangle are in full color only while
-    some of the space's section is in view in the overview, else faded (`fadedColor()`,
+    some of the space's section is in view in the overview, else faded over 0.6 s
+    (`FADE_MS`, `fadedColor()`,
     measured in `SpaceLinks.tsx`). `useSpaceIconClicks()` in `cinnyOverview.tsx`
     (mounted by `TrellisTab`, so it works from every page) catches the click on the
     document before React sees it and hands the space id to the overview
