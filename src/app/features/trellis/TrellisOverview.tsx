@@ -56,9 +56,9 @@ const byAttr = (name: string, value: string, within: Element | Document = docume
 
 /**
  * Scrolls the room list so that the section's header is level with its icon in the icon bar
- * (the top-level space's or its folder's), as far as the list can scroll: it never shows
- * empty room above its first or below its last row. Without an icon the section goes to
- * the top.
+ * (a sub-space's own icon, else the top-level space's or its folder's), as far as the list
+ * can scroll: it never shows empty room above its first or below its last row. Without an
+ * icon the section goes to the top.
  */
 function alignWithIcon(place: Element, iconId?: string) {
   const spaceId = place.getAttribute('data-space-block') ?? place.getAttribute('data-section');
@@ -484,7 +484,10 @@ export function TrellisOverview() {
             className={css.SpaceBlock}
             data-space-block={s.id}
             data-space-color={spaceColorAt(i)}
-            style={{ borderLeftColor: spaceColorAt(i) }}
+            style={{
+              borderLeftColor: spaceColorAt(i),
+              backgroundColor: underlayColor(spaceColorAt(i)),
+            }}
           >
             {renderSection(s, topIds)}
           </div>
