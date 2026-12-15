@@ -13,6 +13,7 @@ import { useTrellisPrefs } from './cinny';
 import {
   OverviewShell,
   useOpenRoom,
+  useOpenSpace,
   useOverviewRooms,
   usePrefsSync,
   useSelectedRoomId,
@@ -66,6 +67,7 @@ export function TrellisOverview() {
   const rooms = useOverviewRooms();
   const selected = useSelectedRoomId();
   const openRoom = useOpenRoom();
+  const openSpace = useOpenSpace();
 
   /* "… N more" lists the user expanded, by `${section id}:dm` or `${section id}:r` */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -340,6 +342,16 @@ export function TrellisOverview() {
       };
       return (
         <>
+          <MenuItem
+            size="300"
+            radii="300"
+            onClick={() => {
+              openSpace(open.spaceId);
+              closeMenu();
+            }}
+          >
+            <Text size="T300">Open space</Text>
+          </MenuItem>
           <MenuItem size="300" radii="300" onClick={() => move(-1)}>
             <Text size="T300">Move up</Text>
           </MenuItem>

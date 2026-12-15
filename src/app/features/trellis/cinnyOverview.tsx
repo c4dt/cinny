@@ -4,10 +4,31 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 With cinny.ts and cinnyMessages.tsx, one of the three Trellis files that import from Cinny.
 */
-import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  ComponentType,
+  Fragment,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Outlet, Route, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { Box, Icon, IconButton, Icons, Scroll, Text } from 'folds';
+import {
+  Avatar,
+  Box,
+  Chip,
+  Icon,
+  IconButton,
+  Icons,
+  Scroll,
+  Text,
+  color,
+  config,
+  toRem,
+} from 'folds';
 import { putAccountData } from 'neurone/lib/api/matrix/client/v3/user';
 import { AccountDataEvent } from 'neurone/lib/api/types';
 import { useClient } from '../../hooks/useClient';
@@ -16,10 +37,31 @@ import { useAccountData } from '../../hooks/storage/useAccountData';
 import { useGetRoomName } from '../../hooks/storage/useGetRoomName';
 import { useRoomHeroes } from '../../hooks/storage/useRoomHeros';
 import { useSelectedRoom } from '../../hooks/router/useSelectedRoom';
+import { useSelectedSpace } from '../../hooks/router/useSelectedSpace';
+import { useGetRoomAvatar } from '../../hooks/storage/useGetRoomAvatar';
+import { useMediaAuthentication } from '../../hooks/useMediaAuthentication';
+import { mxcToHttp } from '../../../client/mxcToHttp';
+import { nameInitials } from '../../utils/common';
+import { RoomAvatar } from '../../components/room-avatar';
+import { UnreadBadge, UnreadBadgeCenter } from '../../components/unread-badge';
+import {
+  NavCategory,
+  NavCategoryHeader,
+  NavItem,
+  NavItemContent,
+  NavLink,
+} from '../../components/nav';
+import { RoomNavCategoryButton } from '../room-nav';
+import { RoomItemCard } from '../lobby/RoomItem';
+import { useRoomsUnread } from '../../state/hooks/unread';
 import { useSearchParamsViaServers } from '../../hooks/router/useSearchParamsViaServers';
 import { IsDirectRoomProvider, RoomProvider } from '../../hooks/useRoom';
 import { allRoomsAtom } from '../../state/room-list/roomList';
-import { useOrphanSpaces } from '../../state/hooks/roomList';
+import {
+  useOrphanSpaces,
+  useRecursiveChildScopeFactory,
+  useSpaceChildren,
+} from '../../state/hooks/roomList';
 import { roomToParentsAtom } from '../../state/room/roomToParents';
 import {
   InCinnySpacesContent,
@@ -30,7 +72,11 @@ import { AccountDataType } from '../../../types/matrix/accountData';
 import { mDirectAtom } from '../../state/mDirectList';
 import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
 import { unreadRoomsAtom } from '../../state/room/roomToUnread';
-import { getRoomTotalNotifications } from '../../state/hooks/roomNotifications';
+import {
+  getRoomTotalNotifications,
+  useRoomsNotifications,
+  useRoomsTotalNotifications,
+} from '../../state/hooks/roomNotifications';
 import { JoinBeforeNavigate } from '../join-before-navigate';
 import { Room } from '../room';
 import {
@@ -45,13 +91,20 @@ import {
 import { SequenceCard } from '../../components/sequence-card';
 import { SettingTile } from '../../components/setting-tile';
 import { SequenceCardStyle } from '../settings/styles.css';
-import { SidebarAvatar, SidebarItem, SidebarItemTooltip } from '../../components/sidebar';
+import {
+  SidebarAvatar,
+  SidebarItem,
+  SidebarItemBadge,
+  SidebarItemTooltip,
+} from '../../components/sidebar';
 import { MobileFriendlyPageNav } from '../../pages/MobileFriendly';
 import { WelcomePage } from '../../pages/client/WelcomePage';
+import { getSpaceLobbyPath } from '../../pages/pathUtils';
 import { getTrellisRoomPath, TRELLIS_PATH, TRELLIS_ROOM_SEGMENT } from './paths';
 import {
   loadPrefs,
   PREFS_ACCOUNT_DATA_TYPE,
+  prefsAtomFor,
   remotePrefsAtomFor,
   setPrefsPusher,
   TrellisPrefs,
@@ -126,6 +179,16 @@ export function useOpenRoom(): (roomId: string) => void {
   const navigate = useNavigate();
   return useCallback(
     (roomId: string) => navigate(getTrellisRoomPath(ct.roomToAlias.read.get(roomId) ?? roomId)),
+    [ct, navigate]
+  );
+}
+
+/** Opens Cinny's own view of a space or sub-space (its lobby and room list). */
+export function useOpenSpace(): (spaceId: string) => void {
+  const ct = useClient();
+  const navigate = useNavigate();
+  return useCallback(
+    (spaceId: string) => navigate(getSpaceLobbyPath(ct.roomToAlias.read.get(spaceId) ?? spaceId)),
     [ct, navigate]
   );
 }
@@ -235,6 +298,9 @@ export function useSidebarOrder(): SidebarOrder {
 
 /* the space whose icon was clicked, until the overview has shown it */
 const spaceFocusAtom = atom<string | undefined>(undefined);
+/* the spaces whose sub-spaces are shown as icons below them in the icon bar: the top-level
+   space that was clicked last, and the sub-spaces clicked below it */
+const unfoldedSpacesAtom = atom<string[]>([]);
 
 /** The space the overview is asked to show (its icon was clicked), and how to say "done". */
 export function useSpaceFocus(): [string | undefined, () => void] {
@@ -245,26 +311,31 @@ export function useSpaceFocus(): [string | undefined, () => void] {
 
 /**
  * The first click on a space's icon in Cinny's icon bar goes to the overview (which then
- * shows that space and opens its first unread room); only the next click on the same icon
- * reaches Cinny and opens the space the usual way. After that, or after a click anywhere
- * else, the count starts afresh.
+ * shows that space and opens its first unread room) and unfolds the space's sub-spaces as
+ * icons below it; only the next click on the same icon reaches the icon's own handler and
+ * opens Cinny's view of that space alone. After that, or after a click anywhere else, the
+ * count starts afresh. Sub-space icons work the same way.
  *
- * Cinny's SpaceTabs is not edited for this: the click is caught on the document before
- * React sees it. The icon is `[data-id="<space id>"]`, as for the lines in SpaceLinks.tsx.
+ * The click is caught on the document before React sees it. A space's icon is
+ * `[data-id="<space id>"]` (Cinny's SpaceTabs, as for the lines in SpaceLinks.tsx), a
+ * sub-space's is `[data-sub-space="<id>"]` with the spaces above it in `data-sub-path`.
  */
 function useSpaceIconClicks() {
   const navigate = useNavigate();
   const onTrellis = !!useMatch({ path: TRELLIS_PATH, caseSensitive: true, end: false });
   const { items } = useSidebarOrder();
   const setFocus = useSetAtom(spaceFocusAtom);
+  const setUnfolded = useSetAtom(unfoldedSpacesAtom);
   const lastClicked = useRef<string>();
 
   useEffect(() => {
     const spaces = new Set(flattenSidebar(items));
     const onClick = (evt: MouseEvent) => {
-      const icon = evt.target instanceof Element ? evt.target.closest('[data-id]') : null;
-      const spaceId = icon?.getAttribute('data-id');
-      if (!spaceId || !spaces.has(spaceId)) {
+      const icon =
+        evt.target instanceof Element ? evt.target.closest('[data-id],[data-sub-space]') : null;
+      const subId = icon?.getAttribute('data-sub-space');
+      const spaceId = subId ?? icon?.getAttribute('data-id');
+      if (!spaceId || !(subId || spaces.has(spaceId))) {
         lastClicked.current = undefined;
         return;
       }
@@ -277,11 +348,13 @@ function useSpaceIconClicks() {
       evt.preventDefault();
       evt.stopPropagation();
       setFocus(spaceId);
+      const above = subId ? (icon?.getAttribute('data-sub-path') ?? '').split(' ') : [];
+      setUnfolded([...above.filter(Boolean), spaceId]);
       if (!onTrellis) navigate(TRELLIS_PATH);
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
-  }, [items, onTrellis, navigate, setFocus]);
+  }, [items, onTrellis, navigate, setFocus, setUnfolded]);
 }
 
 /** The entry in Cinny's icon sidebar that opens the overview. */
@@ -305,6 +378,369 @@ export function TrellisTab() {
         )}
       </SidebarItemTooltip>
     </SidebarItem>
+  );
+}
+
+/* ---------- sub-spaces: icons in the bar, and Cinny's space view as a file browser ---------- */
+
+/** The joined sub-spaces of a space, ordered as in the overview (prefs.order, then name). */
+function useSubSpaces(spaceId: string): string[] {
+  const ct = useClient();
+  const allRooms = useAtomValue(allRoomsAtom);
+  const spaceRooms = useObservableValue(ct.spaceRooms);
+  const childEvents = useObservableValue(ct.roomToChildEvents);
+  const getRoomName = useGetRoomName(useRoomHeroes());
+  const { order } = useAtomValue(prefsAtomFor(ct.session.userId));
+
+  return useMemo(() => {
+    const ids = (childEvents.get(spaceId) || [])
+      .filter((e) => Array.isArray(e.content.via) && e.content.via.length > 0)
+      .map((e) => e.state_key)
+      .filter((id) => id !== spaceId && spaceRooms.has(id) && allRooms.includes(id));
+    const index = (id: string) => {
+      const i = order.indexOf(id);
+      return i < 0 ? 1e6 : i;
+    };
+    const name = (id: string) => getRoomName(id) || 'Unnamed room';
+    return [...new Set(ids)].sort((a, b) => index(a) - index(b) || name(a).localeCompare(name(b)));
+  }, [spaceId, childEvents, spaceRooms, allRooms, order, getRoomName]);
+}
+
+/** Unread state of all rooms below a space, as Cinny's SpaceTab counts it. */
+function useSpaceUnread(spaceId: string) {
+  const ct = useClient();
+  const roomToParents = useAtomValue(roomToParentsAtom);
+  const childRooms = useSpaceChildren(
+    allRoomsAtom,
+    spaceId,
+    useRecursiveChildScopeFactory(ct, roomToParents)
+  );
+  const notifications = useRoomsTotalNotifications(
+    useRoomsNotifications(childRooms, roomToNotificationsAtom)
+  );
+  const unreadRooms = useRoomsUnread(childRooms, unreadRoomsAtom);
+  return {
+    count: notifications.count,
+    highlight: notifications.highlight,
+    any: notifications.count > 0 || unreadRooms.size > 0,
+  };
+}
+
+type SubSpacePath = {
+  /** The spaces from the top-level one in the bar down to the one whose sub-spaces these are. */
+  path: string[];
+};
+
+/* One sub-space in the icon bar: like Cinny's SpaceTab inside a folder, without drag and menu.
+   Its click handler is only reached by the second click (see useSpaceIconClicks). */
+function SubSpaceTab({ spaceId, path }: SubSpacePath & { spaceId: string }) {
+  const ct = useClient();
+  const useAuthentication = useMediaAuthentication();
+  const openSpace = useOpenSpace();
+  const selected = useSelectedSpace() === spaceId;
+  const heroes = useRoomHeroes();
+  const name = useGetRoomName(heroes)(spaceId) ?? spaceId;
+  const avatarMxc = useGetRoomAvatar(heroes)(spaceId);
+  const avatarUrl =
+    avatarMxc &&
+    mxcToHttp(ct.session.baseUrl, avatarMxc, useAuthentication).thumbnail({
+      height: 96,
+      width: 96,
+    });
+  const unread = useSpaceUnread(spaceId);
+
+  return (
+    <SidebarItem active={selected}>
+      <SidebarItemTooltip tooltip={name}>
+        {(triggerRef) => (
+          <SidebarAvatar
+            as="button"
+            ref={triggerRef}
+            size="300"
+            data-sub-space={spaceId}
+            data-sub-path={path.join(' ')}
+            onClick={() => openSpace(spaceId)}
+          >
+            <RoomAvatar
+              roomId={spaceId}
+              src={avatarUrl}
+              alt={name}
+              renderFallback={() => <Text size="H6">{nameInitials(name, 2)}</Text>}
+            />
+          </SidebarAvatar>
+        )}
+      </SidebarItemTooltip>
+      {unread.any && (
+        <SidebarItemBadge hasCount={unread.count > 0}>
+          <UnreadBadge highlight={unread.highlight} count={unread.count} />
+        </SidebarItemBadge>
+      )}
+    </SidebarItem>
+  );
+}
+
+/* The sub-space icons below a space's icon, once that space was clicked; below each of
+   them its own sub-spaces, once it was clicked. */
+function SubSpaceTabs({ path }: SubSpacePath) {
+  const spaceId = path[path.length - 1];
+  const unfolded = useAtomValue(unfoldedSpacesAtom);
+  const subs = useSubSpaces(spaceId);
+  if (!unfolded.includes(spaceId)) return null;
+  return (
+    <>
+      {subs
+        /* spaces that contain each other */
+        .filter((id) => !path.includes(id))
+        .map((id) => (
+          <Fragment key={id}>
+            <SubSpaceTab spaceId={id} path={path} />
+            <SubSpaceTabs path={[...path, id]} />
+          </Fragment>
+        ))}
+    </>
+  );
+}
+
+/**
+ * For Cinny's SpaceTabs.tsx, in place of its `<SpaceTab>`: the same tab (`tab={SpaceTab}`,
+ * all other props passed on), followed by the icons of the space's sub-spaces while they
+ * are unfolded, with a rectangle around them all (`[data-space-box]`, in the space's color
+ * on the overview: boxCss() in links.ts).
+ */
+export function TrellisSpaceTab<P extends { spaceId: string }>({
+  tab: Tab,
+  ...rest
+}: P & { tab: ComponentType<P> }) {
+  const props = rest as unknown as P;
+  const { spaceId } = props;
+  const unfolded = useAtomValue(unfoldedSpacesAtom);
+  const subs = useSubSpaces(spaceId);
+  /* a rectangle around the space and its unfolded sub-spaces. The <div> is always there
+     (without a box of its own while folded), so the tab is not mounted anew on unfolding. */
+  const boxed = unfolded.includes(spaceId) && subs.length > 0;
+  return (
+    <div
+      data-space-box={boxed ? spaceId : undefined}
+      style={
+        boxed
+          ? {
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: config.space.S300,
+              /* as the ring around a single icon (ringCss): a gap of 2px, then 3px of
+                 color, so the rectangle is as wide as a ringed icon */
+              padding: toRem(2),
+              border: `${toRem(3)} solid ${color.Background.ContainerLine}`,
+              borderRadius: `calc(${config.radii.R400} + ${toRem(5)})`,
+            }
+          : { display: 'contents' }
+      }
+    >
+      {/* eslint-disable-next-line react/jsx-props-no-spreading */}
+      <Tab {...props} />
+      <SubSpaceTabs path={[spaceId]} />
+    </div>
+  );
+}
+
+/**
+ * For Cinny's Space.tsx: of the space's hierarchy (one entry per space and sub-space with
+ * joined rooms) only the space's own entry, so its room list shows its own rooms and leaves
+ * those of the sub-spaces to TrellisSpaceNav.
+ */
+export function useTrellisOwnRooms<T extends { spaceItem: { roomId: string } }>(
+  spaceId: string,
+  hierarchy: T[]
+): T[] {
+  return useMemo(
+    () => hierarchy.filter((entry) => entry.spaceItem.roomId === spaceId),
+    [spaceId, hierarchy]
+  );
+}
+
+/** The spaces above a sub-space, top-most first. Of several parents, the one the user came
+    through (unfolded in the icon bar) is taken, else the first by name. */
+function useParentSpaces(spaceId: string): string[] {
+  const ct = useClient();
+  const roomToParents = useAtomValue(roomToParentsAtom);
+  const allRooms = useAtomValue(allRoomsAtom);
+  const spaceRooms = useObservableValue(ct.spaceRooms);
+  const unfolded = useAtomValue(unfoldedSpacesAtom);
+  const getRoomName = useGetRoomName(useRoomHeroes());
+
+  return useMemo(() => {
+    const chain: string[] = [];
+    const seen = new Set([spaceId]);
+    const name = (id: string) => getRoomName(id) || '';
+    const rank = (id: string) => (unfolded.includes(id) ? 0 : 1);
+    for (let current = spaceId; ; ) {
+      const [parent] = [...(roomToParents.get(current) ?? [])]
+        .filter((id) => !seen.has(id) && spaceRooms.has(id) && allRooms.includes(id))
+        .sort((a, b) => rank(a) - rank(b) || name(a).localeCompare(name(b)));
+      if (!parent) break;
+      chain.unshift(parent);
+      seen.add(parent);
+      current = parent;
+    }
+    return chain;
+  }, [spaceId, roomToParents, allRooms, spaceRooms, unfolded, getRoomName]);
+}
+
+type SpaceNavRowProps = {
+  spaceId: string;
+  kind: 'parent' | 'sub';
+};
+
+/* One space in the room list of Cinny's view of a space, like a room there: avatar, name,
+   unread count. A click opens that space. */
+function SpaceNavRow({ spaceId, kind }: SpaceNavRowProps) {
+  const ct = useClient();
+  const useAuthentication = useMediaAuthentication();
+  const roomToAlias = useObservableValue(ct.roomToAlias);
+  const heroes = useRoomHeroes();
+  const name = useGetRoomName(heroes)(spaceId) ?? 'Unknown';
+  const avatarMxc = useGetRoomAvatar(heroes)(spaceId);
+  const avatarUrl =
+    avatarMxc &&
+    mxcToHttp(ct.session.baseUrl, avatarMxc, useAuthentication).thumbnail({
+      height: 96,
+      width: 96,
+    });
+  const unread = useSpaceUnread(spaceId);
+
+  return (
+    <NavItem
+      variant="Background"
+      radii="400"
+      highlight={unread.any}
+      data-space-row={spaceId}
+      data-kind={kind}
+    >
+      <NavLink to={getSpaceLobbyPath(roomToAlias.get(spaceId) ?? spaceId)}>
+        <NavItemContent>
+          <Box as="span" grow="Yes" alignItems="Center" gap="200">
+            <Avatar size="200" radii="400">
+              <RoomAvatar
+                roomId={spaceId}
+                src={avatarUrl}
+                alt={name}
+                renderFallback={() => <Icon src={Icons.Space} size="100" />}
+              />
+            </Avatar>
+            <Box as="span" grow="Yes">
+              <Text as="span" size="Inherit" truncate>
+                {name}
+              </Text>
+            </Box>
+            {unread.any && (
+              <UnreadBadgeCenter>
+                <UnreadBadge highlight={unread.highlight} count={unread.count} />
+              </UnreadBadgeCenter>
+            )}
+          </Box>
+        </NavItemContent>
+      </NavLink>
+    </NavItem>
+  );
+}
+
+type SpaceListProps = {
+  title: string;
+  kind: 'parent' | 'sub';
+  ids: string[];
+};
+
+/* A heading as "Rooms" has it in the room list (a click folds the list), and the spaces. */
+function SpaceNavCategory({ title, kind, ids }: SpaceListProps) {
+  const [closed, setClosed] = useState(false);
+  return (
+    <NavCategory data-space-list={kind}>
+      <NavCategoryHeader>
+        <RoomNavCategoryButton closed={closed} onClick={() => setClosed((c) => !c)}>
+          {title}
+        </RoomNavCategoryButton>
+      </NavCategoryHeader>
+      {!closed && ids.map((id) => <SpaceNavRow key={id} spaceId={id} kind={kind} />)}
+    </NavCategory>
+  );
+}
+
+/**
+ * For Cinny's Space.tsx, in a space's room list just above "Rooms": "Parent spaces" (the
+ * spaces above the open one, top-most first) and "Sub-spaces" (without their rooms), each
+ * only if there are any. A click on a space opens it.
+ */
+export function TrellisSpaceNav({ spaceId }: { spaceId: string }) {
+  const parents = useParentSpaces(spaceId);
+  const subs = useSubSpaces(spaceId);
+  return (
+    <>
+      {parents.length > 0 && <SpaceNavCategory title="Parent spaces" kind="parent" ids={parents} />}
+      {subs.length > 0 && <SpaceNavCategory title="Sub-spaces" kind="sub" ids={subs} />}
+    </>
+  );
+}
+
+const noDragging = () => undefined;
+
+/* A heading as "Rooms" has it in the lobby (a click folds the list), and the spaces as the
+   lobby's own room cards: avatar, name, members, topic, and an arrow that opens the space. */
+function LobbySpaceSection({ title, kind, ids }: SpaceListProps) {
+  const [closed, setClosed] = useState(false);
+  const openSpace = useOpenSpace();
+  return (
+    <Box direction="Column" gap="100" data-lobby-spaces={kind}>
+      <Box style={{ paddingBottom: config.space.S100 }}>
+        <Chip
+          variant="Surface"
+          size="500"
+          /* as the lobby's own "Rooms" heading (its HeaderChip) */
+          style={{ paddingLeft: config.space.S200 }}
+          onClick={() => setClosed((c) => !c)}
+          after={<Icon src={closed ? Icons.ChevronRight : Icons.ChevronBottom} size="50" />}
+        >
+          <Text size="H4" truncate>
+            {title}
+          </Text>
+        </Chip>
+      </Box>
+      {!closed &&
+        ids.map((id, i) => (
+          <RoomItemCard
+            key={id}
+            data-lobby-space={id}
+            item={{ roomId: id, content: {}, ts: 0, parentId: '' }}
+            loading={false}
+            error={undefined}
+            summary={undefined}
+            joined
+            firstChild={i === 0}
+            lastChild={i === ids.length - 1}
+            onOpen={() => openSpace(id)}
+            onDragging={noDragging}
+            canReorder={false}
+          />
+        ))}
+    </Box>
+  );
+}
+
+/**
+ * For Cinny's Lobby.tsx, below the space's name and just above "Rooms": "Parent Spaces" and
+ * "Sub Spaces" as lists of cards like the rooms', each only if there are any.
+ */
+export function TrellisLobbySpaces({ spaceId }: { spaceId: string }) {
+  const parents = useParentSpaces(spaceId);
+  const subs = useSubSpaces(spaceId);
+  if (parents.length === 0 && subs.length === 0) return null;
+  return (
+    <Box direction="Column" gap="500" style={{ paddingBottom: config.space.S500 }}>
+      {parents.length > 0 && (
+        <LobbySpaceSection title="Parent Spaces" kind="parent" ids={parents} />
+      )}
+      {subs.length > 0 && <LobbySpaceSection title="Sub Spaces" kind="sub" ids={subs} />}
+    </Box>
   );
 }
 

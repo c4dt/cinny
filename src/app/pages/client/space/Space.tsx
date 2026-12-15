@@ -54,6 +54,7 @@ import {
   useSpaceSearchSelected,
 } from '../../../hooks/router/useSelectedSpace';
 import { useSpace } from '../../../hooks/useSpace';
+import { TrellisSpaceNav, useTrellisOwnRooms } from '../../../features/trellis'; // trellis
 import { VirtualTile } from '../../../components/virtualizer';
 import { RoomNavCategoryButton, RoomNavItem, ThreadNavItems } from '../../../features/room-nav';
 import { makeNavCategoryId } from '../../../state/closedNavCategories';
@@ -414,7 +415,7 @@ export function Space() {
 
   const [closedCategories, setClosedCategories] = useAtom(useClosedNavCategoriesAtom());
 
-  const hierarchy = useSpaceJoinedHierarchy(spaceId);
+  const hierarchy = useTrellisOwnRooms(spaceId, useSpaceJoinedHierarchy(spaceId)); // trellis
 
   const rooms = useMemo(
     () => hierarchy.flatMap((item) => item.childItems.map((c) => c.roomId)),
@@ -497,6 +498,7 @@ export function Space() {
               </NavLink>
             </NavItem>
           </NavCategory>
+          <TrellisSpaceNav spaceId={spaceId} /* trellis */ />
           <NavCategory
             style={{
               height: virtualizer.getTotalSize(),

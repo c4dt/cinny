@@ -92,6 +92,37 @@ expect(
   (await p.locator(`path[data-space-link="${SPACE}"]`).count()) === 1,
   'a line links its icon to its section'
 );
+/* rings: full color for spaces whose section is in view, faded for the others */
+const rings = await p.locator('[data-space-block]').evaluateAll((blocks) =>
+  blocks.map((block) => {
+    const list = block.parentElement.parentElement.getBoundingClientRect();
+    const r = block.getBoundingClientRect();
+    const icon = document.querySelector(`[data-id="${block.getAttribute('data-space-block')}"]`);
+    return {
+      inView: Math.max(r.top, list.top, 0) < Math.min(r.bottom, list.bottom, window.innerHeight),
+      shadow: icon ? getComputedStyle(icon).boxShadow : null,
+    };
+  })
+);
+const ringed = rings.filter((r) => r.shadow && r.shadow !== 'none');
+const isFaded = (r) => /\/ 0\.3\)/.test(r.shadow);
+console.log(
+  'rings',
+  ringed.length,
+  'in view',
+  ringed.filter((r) => r.inView).length,
+  ringed.at(-1)?.shadow
+);
+expect(
+  ringed.some((r) => r.inView) && ringed.filter((r) => r.inView).every((r) => !isFaded(r)),
+  'the icons of the spaces in view have a ring in full color'
+);
+if (ringed.some((r) => !r.inView))
+  expect(
+    ringed.filter((r) => !r.inView).every(isFaded),
+    'the rings of the spaces that are not in view are faded'
+  );
+else console.log('skip faded rings: every space is in view');
 await p.screenshot({ path: S + '/overview-links.png' });
 
 const dm = p.locator('[data-section-id="__dm"]').first();
@@ -342,6 +373,21 @@ const inView = await p.locator(`[data-space-block="${SPACE}"]`).evaluate((e) => 
   return r.top >= 0 && r.top < window.innerHeight;
 });
 expect(inView, 'and the space is in view');
+const subIcon = p.locator(`[data-sub-space="${SUB}"]`);
+expect((await subIcon.count()) === 1, 'and its sub-space unfolds as an icon in the icon bar');
+expect(
+  (await p
+    .locator(`[data-space-box="${SPACE}"]`)
+    .evaluate(
+      (box, ids) =>
+        parseFloat(getComputedStyle(box).borderTopWidth) > 0 &&
+        getComputedStyle(box.querySelector(`[data-id="${ids[0]}"]`)).boxShadow === 'none' &&
+        !!box.querySelector(`[data-id="${ids[0]}"]`) &&
+        !!box.querySelector(`[data-sub-space="${ids[1]}"]`),
+      [SPACE, SUB]
+    )) && (await p.locator('[data-space-box]').count()) === 1,
+  'with one rectangle around the space and its sub-space (no ring of its own), and around no other space'
+);
 await p.screenshot({ path: S + '/space-icon-first-click.png' });
 await spaceIcon.click();
 await p.waitForTimeout(2500);
@@ -349,7 +395,86 @@ expect(
   !new URL(p.url()).pathname.startsWith('/trellis/'),
   `a second click on the same icon opens Cinny's view of the space (${new URL(p.url()).pathname})`
 );
+
+// ---- Cinny's view of a space, as a file browser ----
+const path = () => decodeURIComponent(new URL(p.url()).pathname);
+/* the spaces in the room list (left) and their cards in the lobby (main pane) */
+const treeRow = (id, kind) =>
+  p.locator(`[data-space-list="${kind}"] [data-space-row="${id}"][data-kind="${kind}"]`);
+const lobbyRow = (id, kind) =>
+  p.locator(`[data-lobby-spaces="${kind}"] [data-lobby-space="${id}"]`);
+const openCard = (card) => card.getByRole('button', { name: 'Open Room' }).click();
+const yOf = async (locator) => (await locator.boundingBox()).y;
+/* above "Rooms": the last "Rooms" on the page is the lobby's heading, the first the list's */
+const aboveRooms = async (row, which = 'last') =>
+  (await yOf(row)) < (await yOf(p.getByText('Rooms', { exact: true })[which]()));
+/* links to a room in the space's room list (the lobby has buttons, not links) */
+const navLinks = (roomId) =>
+  p
+    .locator('a[href]')
+    .evaluateAll(
+      (els, id) =>
+        els.filter((e) => decodeURIComponent(e.getAttribute('href')).includes(id)).length,
+      roomId
+    );
+expect(
+  (await treeRow(SUB, 'sub').count()) === 1 &&
+    (await aboveRooms(treeRow(SUB, 'sub'), 'first')) &&
+    (await p.locator('[data-space-list="parent"]').count()) === 0 &&
+    (await navLinks(ROOM)) > 0 &&
+    (await navLinks(SUB_ROOM)) === 0,
+  'its room list has "Sub-spaces" above "Rooms", without the sub-space\'s room, and no "Parent spaces"'
+);
+expect(
+  (await lobbyRow(SUB, 'sub').count()) === 1 && (await aboveRooms(lobbyRow(SUB, 'sub'))),
+  'the lobby has the sub-space as a card under "Sub Spaces", above "Rooms"'
+);
 await p.screenshot({ path: S + '/space-icon-second-click.png' });
+await treeRow(SUB, 'sub').click();
+await p.waitForTimeout(2500);
+expect(path().startsWith(`/${SUB}/`), `a click on the sub-space opens it (${path()})`);
+expect(
+  (await treeRow(SPACE, 'parent').count()) === 1 &&
+    (await p.locator('[data-space-list="sub"]').count()) === 0 &&
+    (await navLinks(SUB_ROOM)) > 0 &&
+    (await navLinks(ROOM)) === 0,
+  'its list has the parent space under "Parent spaces", no "Sub-spaces", and only its own room'
+);
+expect(
+  (await lobbyRow(SPACE, 'parent').count()) === 1 &&
+    (await aboveRooms(lobbyRow(SPACE, 'parent'))) &&
+    /Members/.test(await lobbyRow(SPACE, 'parent').innerText()),
+  'the sub-space\'s lobby has the parent as a card under "Parent Spaces", with its member count'
+);
+await p.screenshot({ path: S + '/sub-space-open.png' });
+await openCard(lobbyRow(SPACE, 'parent'));
+await p.waitForTimeout(2500);
+expect(path().startsWith(`/${SPACE}/`), 'a click on the parent in the lobby goes up');
+await openCard(lobbyRow(SUB, 'sub'));
+await p.waitForTimeout(2500);
+expect(path().startsWith(`/${SUB}/`), 'a click on the sub-space in the lobby opens it');
+await treeRow(SPACE, 'parent').click();
+await p.waitForTimeout(2500);
+expect(path().startsWith(`/${SPACE}/`), 'a click on the parent goes back up');
+
+// ---- the sub-space's icon in the icon bar ----
+await subIcon.click();
+await p.waitForTimeout(2500);
+expect(
+  path().startsWith('/trellis/') &&
+    (await header(SUB).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight;
+    })),
+  "a click on the sub-space's icon shows the sub-space in the overview"
+);
+await subIcon.click();
+await p.waitForTimeout(2500);
+expect(
+  path().startsWith(`/${SUB}/`),
+  `a second click on it opens Cinny's view of the sub-space alone (${path()})`
+);
+await p.screenshot({ path: S + '/sub-space-icon-second-click.png' });
 await spaceIcon.click();
 await p.waitForTimeout(2500);
 expect(

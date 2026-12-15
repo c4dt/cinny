@@ -69,6 +69,7 @@ import {
   SidebarFolderDropTarget,
 } from '../../../components/sidebar';
 import { useSelectedSpace } from '../../../hooks/router/useSelectedSpace';
+import { TrellisSpaceTab } from '../../../features/trellis'; // trellis
 import { UnreadBadge } from '../../../components/unread-badge';
 import { RoomAvatar } from '../../../components/room-avatar';
 import { nameInitials, randomStr } from '../../../utils/common';
@@ -903,7 +904,8 @@ export function SpaceTabs({ scrollRef }: SpaceTabsProps) {
               return (
                 <OpenedSpaceFolder key={item.id} folder={item} onClose={handleFolderToggle}>
                   {item.content.map((spaceId) => (
-                    <SpaceTab
+                    <TrellisSpaceTab
+                      tab={SpaceTab} /* trellis */
                       key={spaceId}
                       spaceId={spaceId}
                       getName={getRoomName}
@@ -939,7 +941,8 @@ export function SpaceTabs({ scrollRef }: SpaceTabsProps) {
           }
 
           return (
-            <SpaceTab
+            <TrellisSpaceTab
+              tab={SpaceTab} /* trellis */
               key={item}
               spaceId={item}
               getName={getRoomName}

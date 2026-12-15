@@ -76,12 +76,33 @@ export const SPACE_COLORS: readonly string[] = [
 /** The color of the i-th top-level space (0 = first). */
 export const spaceColorAt = (i: number): string => SPACE_COLORS[i % SPACE_COLORS.length];
 
+const cssString = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/**
+ * CSS giving the space's color to the rectangle around its icon and its unfolded sub-space
+ * icons in the icon bar (`[data-space-box="<space id>"]`, set by TrellisSpaceTab);
+ * `!important` because the rectangle's neutral color is an inline style.
+ */
+export function boxCss(spaceId: string, color: string): string {
+  const id = cssString(spaceId);
+  return `[data-space-box="${id}"] { border-color: ${color} !important; }`;
+}
+
+/** CSS taking the ring off an icon inside such a rectangle: one border around the space and
+    its sub-spaces, not a second one around the space. */
+export const NO_RING_IN_BOX_CSS =
+  '[data-space-box] [data-id][data-id][data-id] { box-shadow: none; }';
+
+/** The color for the ring or rectangle of a space whose section is not in view. */
+export const fadedColor = (color: string): string =>
+  `color-mix(in srgb, ${color} 30%, transparent)`;
+
 /**
  * CSS for a ring in the color around the icon with this `data-id` in Cinny's icon bar: a
  * thin gap in the bar's background (`--trellis-ring-gap`), then the color. The attribute is
  * repeated to win over Cinny's own styles of the same specificity.
  */
 export function ringCss(iconId: string, color: string): string {
-  const id = iconId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const id = cssString(iconId);
   return `[data-id="${id}"][data-id] { box-shadow: 0 0 0 2px var(--trellis-ring-gap, #fff), 0 0 0 5px ${color}; }`;
 }
