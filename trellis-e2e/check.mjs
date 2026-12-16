@@ -157,6 +157,43 @@ expect(
 );
 await p.screenshot({ path: S + '/overview-filed.png' });
 
+/* The unread badge on the space's icon: its number and color, or undefined without one. */
+const iconBadge = (spaceId) =>
+  p.evaluate((id) => {
+    const icon = document.querySelector(`[data-id="${id}"]`);
+    let item = icon?.parentElement;
+    /* up to the icon's own sidebar item, not as far as the sub-spaces' icons */
+    while (item && !item.querySelector('span') && !item.hasAttribute('data-space-box'))
+      item = item.parentElement;
+    const number = [...(item?.querySelectorAll('span') ?? [])].find(
+      (el) => !icon.contains(el) && /^\d+$/.test(el.textContent.trim())
+    );
+    if (!number) return undefined;
+    let box = number;
+    while (box && getComputedStyle(box).backgroundColor === 'rgba(0, 0, 0, 0)')
+      box = box.parentElement;
+    const [r, g, b] = getComputedStyle(box).backgroundColor.match(/\d+/g).map(Number);
+    return { count: Number(number.textContent), green: g > r && g > b };
+  }, spaceId);
+const badgeBefore = await iconBadge(SPACE);
+{
+  const bob = await login('bob');
+  await api(bob, 'PUT', `/rooms/${encodeURIComponent(DM)}/send/m.room.message/dm${Date.now()}`, {
+    msgtype: 'm.text',
+    body: 'a private message for the space icon',
+  });
+  await api(bob, 'POST', '/logout', {});
+}
+await p.waitForTimeout(3000);
+const badgeAfter = await iconBadge(SPACE);
+await p.screenshot({ path: S + '/overview-filed-dm-unread.png' });
+expect(
+  badgeAfter?.count === (badgeBefore?.count ?? 0) + 1 && badgeAfter.green,
+  `a new message in a DM filed under a space adds to the badge of the space's icon, in green like a mention (${JSON.stringify(
+    badgeBefore
+  )} -> ${JSON.stringify(badgeAfter)})`
+);
+
 await header(SUB).getByRole('button', { expanded: true }).first().click();
 await p.waitForTimeout(300);
 expect((await row(SUB_ROOM, SUB).count()) === 0, 'collapsing a sub-space hides its rooms');

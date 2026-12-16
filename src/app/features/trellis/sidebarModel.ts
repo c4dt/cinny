@@ -335,6 +335,19 @@ export function recordVisit(
   return { ...visits, [id]: [now, ...(visits[id] || [])].slice(0, MAX_VISITS) };
 }
 
+/**
+ * The rooms the user filed ("Show in spaces") under a space for which `inside` holds.
+ * The icon bar uses it to count them in a space's unread badge.
+ */
+export function filedRooms(
+  extra: Record<string, string[]>,
+  inside: (spaceId: string) => boolean
+): string[] {
+  return Object.entries(extra)
+    .filter(([, spaceIds]) => spaceIds.some(inside))
+    .map(([roomId]) => roomId);
+}
+
 export const togglePin = (pins: readonly string[], roomId: string): string[] =>
   pins.includes(roomId) ? pins.filter((x) => x !== roomId) : [...pins, roomId];
 

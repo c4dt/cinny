@@ -69,7 +69,12 @@ import {
   SidebarFolderDropTarget,
 } from '../../../components/sidebar';
 import { useSelectedSpace } from '../../../hooks/router/useSelectedSpace';
-import { TrellisSpaceTab } from '../../../features/trellis'; // trellis
+// trellis
+import {
+  TrellisSpaceTab,
+  useTrellisSpaceRooms,
+  useTrellisSpaceTotal,
+} from '../../../features/trellis';
 import { UnreadBadge } from '../../../components/unread-badge';
 import { RoomAvatar } from '../../../components/room-avatar';
 import { nameInitials, randomStr } from '../../../utils/common';
@@ -433,13 +438,17 @@ function SpaceTab({
   const useAuthentication = useMediaAuthentication();
 
   const roomToParents = useAtomValue(roomToParentsAtom);
-  const childRooms = useSpaceChildren(
+  const ownRooms = useSpaceChildren(
     allRoomsAtom,
     spaceId,
     useRecursiveChildScopeFactory(ct, roomToParents)
   );
+  const childRooms = useTrellisSpaceRooms(spaceId, ownRooms); // trellis
   const roomsNotifications = useRoomsNotifications(childRooms, roomToNotificationsAtom);
-  const notifications = useRoomsTotalNotifications(roomsNotifications);
+  const notifications = useTrellisSpaceTotal(
+    useRoomsTotalNotifications(roomsNotifications),
+    roomsNotifications
+  ); // trellis
   const unreadRooms = useRoomsUnread(childRooms, unreadRoomsAtom);
   const unreadOrNotification = (notifications && notifications.count > 0) || unreadRooms.size > 0;
 
@@ -603,13 +612,17 @@ function ClosedSpaceFolder({
   const useAuthentication = useMediaAuthentication();
 
   const roomToParents = useAtomValue(roomToParentsAtom);
-  const childRooms = useSpacesChildren(
+  const ownRooms = useSpacesChildren(
     allRoomsAtom,
     folder.content,
     useRecursiveChildScopeFactory(ct, roomToParents)
   );
+  const childRooms = useTrellisSpaceRooms(folder.content, ownRooms); // trellis
   const roomsNotifications = useRoomsNotifications(childRooms, roomToNotificationsAtom);
-  const notifications = useRoomsTotalNotifications(roomsNotifications);
+  const notifications = useTrellisSpaceTotal(
+    useRoomsTotalNotifications(roomsNotifications),
+    roomsNotifications
+  ); // trellis
   const unreadRooms = useRoomsUnread(childRooms, unreadRoomsAtom);
   const unreadOrNotification = (notifications && notifications.count > 0) || unreadRooms.size > 0;
 
