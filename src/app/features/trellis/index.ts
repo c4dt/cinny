@@ -10,5 +10,7 @@ export {
   trellisRoute,
   useTrellisLobbySections,
   useTrellisOwnRooms,
+  useTrellisSpaceRooms,
+  useTrellisSpaceTotal,
 } from './cinnyOverview';
 export { TrellisOverview } from './TrellisOverview';

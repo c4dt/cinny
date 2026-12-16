@@ -63,6 +63,7 @@ import {
   useSpaceChildren,
 } from '../../state/hooks/roomList';
 import { roomToParentsAtom } from '../../state/room/roomToParents';
+import { getAllParents } from '../../utils/room';
 import {
   InCinnySpacesContent,
   makeCinnySpacesContent,
@@ -70,10 +71,11 @@ import {
 } from '../../hooks/useSidebarItems';
 import { AccountDataType } from '../../../types/matrix/accountData';
 import { mDirectAtom } from '../../state/mDirectList';
-import { roomToNotificationsAtom } from '../../state/room/roomToNotifications';
+import { RoomToNotifications, roomToNotificationsAtom } from '../../state/room/roomToNotifications';
 import { unreadRoomsAtom } from '../../state/room/roomToUnread';
 import {
   getRoomTotalNotifications,
+  TotalNotifications,
   useRoomsNotifications,
   useRoomsTotalNotifications,
 } from '../../state/hooks/roomNotifications';
@@ -109,7 +111,7 @@ import {
   setPrefsPusher,
   TrellisPrefs,
 } from './prefs';
-import type { OverviewRoom } from './sidebarModel';
+import { filedRooms, OverviewRoom } from './sidebarModel';
 import { BarItem, flattenSidebar, moveInSidebar } from './links';
 import {
   BUDGET_ROWS,
@@ -406,17 +408,68 @@ function useSubSpaces(spaceId: string): string[] {
   }, [spaceId, childEvents, spaceRooms, allRooms, order, getRoomName]);
 }
 
+/**
+ * For the unread badge of a space icon (Cinny's SpaceTabs.tsx, around its `useSpaceChildren`
+ * or `useSpacesChildren`): the space's rooms plus the rooms and DMs the user filed under it
+ * or one of its sub-spaces with "Show in spaces". Cinny only knows the space's own children,
+ * so a filed DM was missing from the badge.
+ *
+ * @param spaces the space, or the spaces of a closed folder.
+ * @param childRooms the rooms Cinny found below them.
+ */
+export function useTrellisSpaceRooms(spaces: string | string[], childRooms: string[]): string[] {
+  const ct = useClient();
+  const { extra } = useAtomValue(prefsAtomFor(ct.session.userId));
+  const allRooms = useAtomValue(allRoomsAtom);
+  const roomToParents = useAtomValue(roomToParentsAtom);
+  const spaceRooms = useObservableValue(ct.spaceRooms);
+
+  return useMemo(() => {
+    const tops = typeof spaces === 'string' ? [spaces] : spaces;
+    const joinedSpace = (id: string) => spaceRooms.has(id) && allRooms.includes(id);
+    const inside = (id: string) => {
+      if (!joinedSpace(id)) return false;
+      if (tops.includes(id)) return true;
+      const parents = getAllParents(roomToParents, id);
+      return tops.some((top) => parents.has(top));
+    };
+    const filed = filedRooms(extra, inside).filter(
+      (id) => allRooms.includes(id) && !spaceRooms.has(id) && !childRooms.includes(id)
+    );
+    return filed.length ? [...childRooms, ...filed] : childRooms;
+  }, [spaces, childRooms, extra, allRooms, roomToParents, spaceRooms]);
+}
+
+/**
+ * For the same badge, around Cinny's `useRoomsTotalNotifications`: a DM with notifications
+ * marks the badge like a mention does (owner's request, 16 Dec 2026).
+ */
+export function useTrellisSpaceTotal(
+  total: TotalNotifications,
+  roomsNotifications: RoomToNotifications
+): TotalNotifications {
+  const mDirects = useAtomValue(mDirectAtom);
+  return useMemo(() => {
+    if (total.highlight) return total;
+    const dm = [...roomsNotifications].some(
+      ([id, n]) => mDirects.has(id) && getRoomTotalNotifications(n).count > 0
+    );
+    return dm ? { ...total, highlight: true } : total;
+  }, [total, roomsNotifications, mDirects]);
+}
+
 /** Unread state of all rooms below a space, as Cinny's SpaceTab counts it. */
 function useSpaceUnread(spaceId: string) {
   const ct = useClient();
   const roomToParents = useAtomValue(roomToParentsAtom);
-  const childRooms = useSpaceChildren(
-    allRoomsAtom,
+  const childRooms = useTrellisSpaceRooms(
     spaceId,
-    useRecursiveChildScopeFactory(ct, roomToParents)
+    useSpaceChildren(allRoomsAtom, spaceId, useRecursiveChildScopeFactory(ct, roomToParents))
   );
-  const notifications = useRoomsTotalNotifications(
-    useRoomsNotifications(childRooms, roomToNotificationsAtom)
+  const roomsNotifications = useRoomsNotifications(childRooms, roomToNotificationsAtom);
+  const notifications = useTrellisSpaceTotal(
+    useRoomsTotalNotifications(roomsNotifications),
+    roomsNotifications
   );
   const unreadRooms = useRoomsUnread(childRooms, unreadRoomsAtom);
   return {

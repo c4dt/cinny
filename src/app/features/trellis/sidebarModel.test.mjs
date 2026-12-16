@@ -19,6 +19,7 @@ import {
   sectionPath,
   sectionRooms,
   setExtraSpace,
+  filedRooms,
   togglePin,
   unreadSum,
 } from './sidebarModel.ts';
@@ -282,4 +283,20 @@ test('sectionPath: the chain from a top-level section down to the one with the i
     ['!lab', '!reading']
   );
   assert.equal(sectionPath(m.sections, '!nope'), undefined);
+});
+
+test('filedRooms lists the rooms filed under a space that is inside', () => {
+  const extra = { '!dm': ['!s1'], '!r': ['!s2', '!s3'], '!x': ['!s4'] };
+  assert.deepEqual(
+    filedRooms(extra, (s) => s === '!s1' || s === '!s3'),
+    ['!dm', '!r']
+  );
+  assert.deepEqual(
+    filedRooms(extra, () => false),
+    []
+  );
+  assert.deepEqual(
+    filedRooms({}, () => true),
+    []
+  );
 });

@@ -56,7 +56,13 @@ composer, settings).
     joined there).
   - `src/app/pages/client/sidebar/SpaceTabs.tsx`: one import, and both `<SpaceTab` call
     sites read `<TrellisSpaceTab tab={SpaceTab}` (the same tab, followed by the icons of
-    its sub-spaces while they are unfolded).
+    its sub-spaces while they are unfolded). Unread badge of a space icon and of a closed
+    folder (owner's request, 16 Dec 2026): Cinny's child rooms are renamed `ownRooms` and
+    passed through `useTrellisSpaceRooms(...)`, which adds the rooms and DMs filed under
+    the space or its sub-spaces with "Show in spaces" (pure part: `filedRooms()` in
+    `sidebarModel.ts`), and the total goes through `useTrellisSpaceTotal(...)`: a DM with
+    notifications turns the badge green like a mention. Cinny's "Mark as read" on the icon
+    covers the filed rooms too. Sub-space icons do the same (`useSpaceUnread()`).
   - `src/app/features/settings/Settings.tsx`: one import, `TrellisPage` at the end of the
     `SettingsPages` enum, a "Trellis" menu item after "General", and one render line for
     `TrellisSettingsPage` (in `cinnyOverview.tsx`; its controls are in
