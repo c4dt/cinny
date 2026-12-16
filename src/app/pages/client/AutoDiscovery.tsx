@@ -12,6 +12,7 @@ import { AutoDiscoveryInfoProvider } from '../../hooks/useAutoDiscoveryInfo';
 import { AsyncStatus, useAsyncCallbackValue } from '../../hooks/useAsyncCallback';
 import { autoDiscovery, AutoDiscoveryInfo } from '../../cs-api';
 import { getMxIdServer } from '../../utils/matrix';
+import { homeserverWellKnown } from '../../features/trellis/discovery'; // trellis
 
 type AutoDiscoveryProps = {
   userId: string;
@@ -20,10 +21,13 @@ type AutoDiscoveryProps = {
 };
 export function AutoDiscovery({ userId, baseUrl, children }: AutoDiscoveryProps) {
   const [state] = useAsyncCallbackValue(
-    useCallback(async () => {
+    useCallback(async (): ReturnType<typeof autoDiscovery> => {
+      // trellis: the homeserver's own file first; the server name may redirect without CORS
+      const own = await homeserverWellKnown(fetch, baseUrl);
+      if (own) return [undefined, own as AutoDiscoveryInfo];
       const server = getMxIdServer(userId);
       return autoDiscovery(fetch, server ?? userId);
-    }, [userId])
+    }, [userId, baseUrl])
   );
 
   const [, info] = state.status === AsyncStatus.Success ? state.data : [];

@@ -61,6 +61,12 @@ composer, settings).
     `SettingsPages` enum, a "Trellis" menu item after "General", and one render line for
     `TrellisSettingsPage` (in `cinnyOverview.tsx`; its controls are in
     `BudgetSettings.tsx`, the pure helpers in `budget.ts`).
+  - `src/app/pages/client/AutoDiscovery.tsx`: one import and three lines. The signed-in
+    lookup of `/.well-known/matrix/client` asks the homeserver's own address first
+    (`homeserverWellKnown()` in `discovery.ts`, no Cinny imports) and only then the server
+    name of the user id, as Cinny does. Reason: `epfl.ch` redirects twice without CORS
+    headers, so the browser blocked the lookup and logged an error on every start. On a
+    homeserver without the file at its own address the console shows one 404 instead.
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
   `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
   changes them often.
