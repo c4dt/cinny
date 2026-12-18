@@ -11,7 +11,21 @@ lib/topics.js, so these tests pin the port to the prototype's behaviour.
 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, autoT, dur, group, titleOf } from './topics.ts';
+import {
+  DEFAULTS,
+  autoT,
+  dur,
+  group,
+  hasThread,
+  isOutside,
+  joinFor,
+  latestThread,
+  outsideReason,
+  removable,
+  replyThread,
+  titleOf,
+  topicThread,
+} from './topics.ts';
 
 const MIN = 6e4;
 const H = 36e5;
@@ -188,4 +202,136 @@ test('autoT and dur', () => {
   assert.equal(dur(9 * MIN), '9 min');
   assert.equal(dur(5 * H), '5 h');
   assert.equal(dur(4 * DAY), '4 days');
+});
+
+/* ---- a topic and its Matrix thread ---- */
+
+/* Tom starts, Lea answers in the thread, Marco's loose message is glued on because it
+   names Lea, Anna answers Marco with a plain reply, Jonas threads on Marco's message */
+const mixed = conversation([
+  [at(0, 9, 0), 'Tom', 'Shall we order the new ropes this week or wait for the sale?'],
+  [at(0, 9, 1), 'Lea', 'this week please', thread('$s1')],
+  [at(0, 9, 2), 'Marco', 'Lea, who has the key to the storage room?'],
+  [at(0, 9, 3), 'Anna', 'I do', reply('$s3')],
+  [at(0, 9, 4), 'Jonas', 'me too, got a copy', thread('$s3')],
+  [at(0, 9, 5), 'Tom', 'ok, ordering today', thread('$s1')],
+]);
+const mixedTopic = (msgs = mixed) => {
+  const g = group(msgs, DEFAULTS, names);
+  return { g, topic: g.topics[0], byId: new Map(g.topics[0].msgs.map((m) => [m.id, m])) };
+};
+
+test('messages outside the thread of their topic are told apart', () => {
+  const { g, topic, byId } = mixedTopic();
+  assert.deepEqual(shape(g), [[1, 2, 3, 4, 5, 6]]);
+  const tid = topicThread(topic);
+  assert.equal(tid, '$s1');
+  assert.deepEqual(
+    topic.msgs.map((m) => isOutside(m, tid)),
+    [false, false, true, true, true, false]
+  );
+  assert.ok(hasThread(topic, tid));
+  /* a run of loose messages has no thread yet */
+  const chat = group(club.slice(7, 10), DEFAULTS, names).topics[0];
+  assert.equal(chat.msgs.length, 3);
+  assert.equal(hasThread(chat, topicThread(chat)), false);
+  assert.equal(outsideReason(byId.get('$s3')), 'guess');
+  assert.equal(outsideReason(byId.get('$s4')), 'reply');
+  assert.equal(outsideReason(byId.get('$s5')), 'thread');
+});
+
+test('an answer goes to the thread of the answered message, or starts one on it', () => {
+  const { byId } = mixedTopic();
+  const to = (id) => replyThread(byId.get(id));
+  assert.equal(to('$s1'), '$s1');
+  assert.equal(to('$s2'), '$s1');
+  /* Marco's message has a thread of its own */
+  assert.equal(to('$s3'), '$s3');
+  assert.equal(to('$s5'), '$s3');
+  /* a plain reply is in no thread: the answer starts one on it */
+  assert.equal(to('$s4'), '$s4');
+});
+
+test('a loose message that gets a thread becomes a topic of its own', () => {
+  const glued = mixed
+    .slice(0, 2)
+    .concat([{ ...mixed[2], body: 'who has the key to the storage room?' }]);
+  assert.deepEqual(shape(group(glued, DEFAULTS, names)), [[1, 2, 3]]);
+  const answered = glued.concat([{ ...mixed[4] }]);
+  assert.deepEqual(shape(group(answered, DEFAULTS, names)), [
+    [1, 2],
+    [3, 5],
+  ]);
+});
+
+test('what "Remove from topic" marks as a start', () => {
+  const { topic, byId } = mixedTopic();
+  const id = (m) => removable(byId.get(m), topic, '$s1');
+  assert.equal(id('$s1'), undefined);
+  assert.equal(id('$s2'), undefined);
+  assert.equal(id('$s3'), '$s3');
+  assert.equal(id('$s4'), '$s4');
+  /* a thread reply leaves with the first message of its thread */
+  assert.equal(id('$s5'), '$s3');
+  /* ... which has to be in the topic */
+  const loose = { ...byId.get('$s5'), rel: thread('$elsewhere') };
+  assert.equal(removable(loose, topic, '$s1'), undefined);
+});
+
+test('a removed message starts a topic and takes its replies and its thread along', () => {
+  const marked = (ids) => mixed.map((m) => (ids.includes(m.id) ? { ...m, start: true } : m));
+  assert.deepEqual(shape(group(marked(['$s3']), DEFAULTS, names)), [
+    [1, 2, 6],
+    [3, 4, 5],
+  ]);
+  /* start beats a plain reply */
+  assert.deepEqual(shape(group(marked(['$s4']), DEFAULTS, names)), [[1, 2, 3, 5, 6], [4]]);
+  /* but not a thread relation */
+  assert.deepEqual(shape(group(marked(['$s5']), DEFAULTS, names)), [[1, 2, 3, 4, 5, 6]]);
+});
+
+test('a thread whose start is not loaded: its messages are inside', () => {
+  const g = group(club.slice(11, 13), DEFAULTS, names);
+  const tid = topicThread(g.topics[0]);
+  assert.equal(tid, '$s11');
+  assert.ok(g.topics[0].msgs.every((m) => !isOutside(m, tid)));
+});
+
+test('writing goes to the latest message; a join keeps the topic in one piece', () => {
+  const glued = mixed
+    .slice(0, 2)
+    .concat([{ ...mixed[2], body: 'who has the key to the storage room?' }]);
+  const topic = group(glued, DEFAULTS, names).topics[0];
+  assert.equal(topicThread(topic), '$s1');
+  /* the latest message is loose: an answer starts a thread on it */
+  assert.equal(latestThread(topic), '$s3');
+  assert.deepEqual(joinFor(topic, '$s3', '$s1'), { id: '$s3', anchor: '$s2' });
+  assert.equal(joinFor(topic, '$s1', '$s1'), undefined);
+  assert.equal(joinFor(topic, '$elsewhere', '$s1'), undefined);
+
+  /* the answer in that thread would split the topic; with the join it does not */
+  const answer = { ...mixed[4] };
+  const joined = glued.map((m) => (m.id === '$s3' ? { ...m, join: '$s2' } : m)).concat([answer]);
+  const g = group(joined, DEFAULTS, names);
+  assert.deepEqual(shape(g), [[1, 2, 3, 5]]);
+  const m3 = g.topics[0].msgs[2];
+  assert.equal(m3.kind, 'join');
+  assert.equal(outsideReason(m3), 'join');
+  assert.equal(joinFor(g.topics[0], '$s3', '$s1'), undefined);
+  /* the conversation goes on in that thread, until someone writes in the topic's */
+  assert.equal(latestThread(g.topics[0]), '$s3');
+  const back = group(joined.concat([{ ...mixed[5] }]), DEFAULTS, names).topics[0];
+  assert.equal(latestThread(back), '$s1');
+  /* "Remove from topic" still wins */
+  const removed = joined.map((m) => (m.id === '$s3' ? { ...m, start: true } : m));
+  assert.deepEqual(shape(group(removed, DEFAULTS, names)), [
+    [1, 2],
+    [3, 5],
+  ]);
+  /* a join to a message that is not loaded is ignored */
+  const lost = glued.map((m) => (m.id === '$s3' ? { ...m, join: '$gone' } : m)).concat([answer]);
+  assert.deepEqual(shape(group(lost, DEFAULTS, names)), [
+    [1, 2],
+    [3, 5],
+  ]);
 });

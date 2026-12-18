@@ -7,11 +7,16 @@ imports, so this file also runs under plain `node --test` (see topics.test.mjs).
 
 Each message goes to a topic by the first rule that applies:
   1. it is a thread reply         -> the topic of the thread root
-  2. it is a reply                -> the topic of the replied-to message, unless that is
+  2. the caller marked it `start` -> a new topic
+     the caller gave it a `join`  -> the topic of that message
+  3. it is a reply                -> the topic of the replied-to message, unless that is
                                      older than rD days
-  3. the caller marked it `start` -> a new topic
   4. otherwise                    -> the recent topic with the best time + people score,
                                      or a new topic if no score reaches `th`
+
+A topic can so hold messages that are not in its Matrix thread (rules 3 and 4, and whole
+other threads whose first message joined by rule 3 or 4). isOutside(), replyThread() and
+removable() at the end of this file tell them apart.
 */
 
 const MIN = 6e4;
@@ -63,11 +68,15 @@ export type TopicMessage = {
   rel: TopicRelation;
   /** User ids from `m.mentions`. */
   mentions: string[];
-  /** Set by the caller when the user posted this message as a new topic. */
+  /** Set by the caller when the user posted this message as a new topic, or removed it
+      from the topic it was sorted into. */
   start?: boolean;
+  /** Set by the caller to keep this message in the topic of the message with this id:
+      the user answered it from there, in a thread on it (see joinFor()). */
+  join?: string;
 };
 
-export type MessageKind = 'start' | 'thread' | 'reply' | 'guess';
+export type MessageKind = 'start' | 'thread' | 'join' | 'reply' | 'guess';
 
 export type GroupedMessage<M extends TopicMessage = TopicMessage> = M & {
   kind: MessageKind;
@@ -261,6 +270,11 @@ export function group<M extends TopicMessage>(
       if (topic) return { topic, kind: 'thread', why: 'thread' };
       return { kind: 'start', why: 'thread, start not loaded' };
     }
+    if (m.start) return { kind: 'start', why: 'posted as a new topic' };
+    if (m.join) {
+      const topic = topicOf.get(m.join);
+      if (topic) return { topic, kind: 'join', why: 'kept in the topic it was answered in' };
+    }
     if (replyTo) {
       const topic = topicOf.get(replyTo);
       const repliedTs = tsOf.get(replyTo);
@@ -270,7 +284,6 @@ export function group<M extends TopicMessage>(
       }
       return { kind: 'start', why: `reply to a ${dur(m.ts - repliedTs)} old message` };
     }
-    if (m.start) return { kind: 'start', why: 'posted as a new topic' };
     return guess(m, named);
   };
 
@@ -312,4 +325,96 @@ export function group<M extends TopicMessage>(
     t.h = Math.round(i * 137.5) % 360;
   }
   return { topics, Tused: T };
+}
+
+/* ---- a topic and its Matrix thread ---- */
+
+const threadOf = (m: TopicMessage): string | undefined =>
+  m.rel.rel_type === 'm.thread' ? m.rel.event_id : undefined;
+
+/**
+ * The thread that a message written in the topic goes to: the topic's first message, or
+ * the thread that message is in (when the thread's start is not loaded).
+ */
+export function topicThread(topic: { msgs: readonly TopicMessage[] }): string {
+  const first = topic.msgs[0];
+  return threadOf(first) || first.id;
+}
+
+/**
+ * Is the message in the topic without being in the topic's Matrix thread? True for
+ * everything but the thread's first message and its thread replies. Other clients do not
+ * show such a message with the thread.
+ */
+export function isOutside(m: TopicMessage, threadId: string): boolean {
+  return m.id !== threadId && threadOf(m) !== threadId;
+}
+
+/**
+ * Did anyone answer in the topic's thread? If not, the topic is a run of loose messages
+ * and there is no thread yet that a message could be outside of.
+ */
+export function hasThread(topic: { msgs: readonly TopicMessage[] }, threadId: string): boolean {
+  return topic.msgs.some((m) => threadOf(m) === threadId);
+}
+
+export type OutsideReason = 'guess' | 'reply' | 'thread' | 'join';
+
+/** How a message outside the topic's thread got into the topic. */
+export function outsideReason(m: GroupedMessage): OutsideReason {
+  if (threadOf(m)) return 'thread';
+  if (m.kind === 'join') return 'join';
+  return m.kind === 'reply' ? 'reply' : 'guess';
+}
+
+/**
+ * The thread an answer to message m goes to: the thread m is in, else a thread on m
+ * itself. For a message outside the topic's thread, the answer so stays with the message
+ * it answers in every client, instead of landing in a thread that does not hold it.
+ */
+export function replyThread(m: TopicMessage): string {
+  return threadOf(m) || m.id;
+}
+
+/**
+ * Where a message written in the topic goes unless the user says otherwise: to the
+ * topic's latest message, i.e. into its thread or a new thread on it. The same as
+ * topicThread() while the latest message is in the topic's thread.
+ */
+export function latestThread(topic: { lastMsg: TopicMessage }): string {
+  return replyThread(topic.lastMsg);
+}
+
+/**
+ * Writing into a thread on a loose message of the topic would split the topic: with
+ * `rootNew`, a message others threaded on no longer joins by timing. The topic stays one
+ * if that message gets `join` = the id of the message before it. Returns both ids, or
+ * undefined if nothing is needed: the thread is the topic's, its first message is not in
+ * this topic, or it has a `join` already.
+ */
+export function joinFor(
+  topic: { msgs: readonly TopicMessage[] },
+  thread: string,
+  threadId: string
+): { id: string; anchor: string } | undefined {
+  if (thread === threadId) return undefined;
+  const i = topic.msgs.findIndex((m) => m.id === thread);
+  if (i < 1 || topic.msgs[i].join) return undefined;
+  return { id: thread, anchor: topic.msgs[i - 1].id };
+}
+
+/**
+ * The message to mark `start` so that m leaves the topic: m itself, or the first message
+ * of m's thread, since a thread stays together. undefined if m cannot leave: it is in
+ * the topic's thread, or in another thread whose first message is not in this topic.
+ */
+export function removable(
+  m: TopicMessage,
+  topic: { msgs: readonly TopicMessage[] },
+  threadId: string
+): string | undefined {
+  if (!isOutside(m, threadId)) return undefined;
+  const own = threadOf(m);
+  if (!own) return m.id;
+  return topic.msgs.some((x) => x.id === own) ? own : undefined;
 }
