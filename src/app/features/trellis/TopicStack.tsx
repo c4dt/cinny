@@ -8,6 +8,7 @@ days hide behind "… N older topics", except the latest 15 and the open one.
 */
 import React, {
   Fragment,
+  KeyboardEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,6 +25,8 @@ import {
   useReadUpToTs,
   useRoomMessages,
   useSetComposeTarget,
+  useIsTwoPersonRoom,
+  useTopicJoins,
   useTopicStarts,
   useTrellisPrefs,
 } from './cinny';
@@ -33,7 +36,19 @@ import {
   useMessageRenderer,
   useTopicEditor,
 } from './cinnyMessages';
-import { group, Topic } from './topics';
+import {
+  group,
+  hasThread,
+  isOutside,
+  joinFor,
+  latestThread,
+  outsideReason,
+  OutsideReason,
+  removable,
+  replyThread,
+  Topic,
+  topicThread,
+} from './topics';
 import { ViewBar } from './ViewBar';
 import * as css from './TopicStack.css';
 
@@ -63,23 +78,36 @@ function peopleOf(topic: Topic<TrellisMessage>, names: Record<string, string>): 
   return people.slice(0, 3).join(', ') + more;
 }
 
-/* A message written in a topic is a thread reply to the topic's first message. If that
-   message is itself in a thread (whose start is not loaded), that thread is used. */
-function threadIdOf(topic: Topic<TrellisMessage>): string {
-  const first = topic.msgs[0];
-  return first.rel.rel_type === 'm.thread' && first.rel.event_id ? first.rel.event_id : first.id;
-}
+const OUTSIDE_REASON: Record<OutsideReason, string> = {
+  guess: 'placed here by timing and names',
+  reply: 'a plain reply',
+  thread: 'in another thread',
+  join: 'kept here because you answered it here',
+};
+
+const SNIPPET = 32;
+const snippet = (s: string) => {
+  const line = s.replace(/\s+/g, ' ').trim();
+  return line.length > SNIPPET ? `${line.slice(0, SNIPPET).trimEnd()}…` : line;
+};
 
 type OpenTopicProps = {
   timeline: TrellisTimeline;
   topic: Topic<TrellisMessage>;
   threadId: string;
+  names: Record<string, string>;
   /** Show the topic's composer. */
   composing: boolean;
   highlightId?: string;
   showWhy: boolean;
   focusRef: TrellisFocusRef;
   onOpenEvent: (eventId: string) => void;
+  /** Start a topic at this message, so that it leaves this one. */
+  onRemove: (topic: Topic<TrellisMessage>, messageId: string) => void;
+  /** Take back the user's choice that this message starts a topic. */
+  onUndoStart: (messageId: string) => void;
+  /** Keep this message in the topic of the other one. */
+  onJoin: (messageId: string, anchorId: string) => void;
 };
 
 /* The messages of the open topic and its composer. Mounted once per thread id, so each
@@ -88,15 +116,73 @@ function OpenTopic({
   timeline,
   topic,
   threadId,
+  names,
   composing,
   highlightId,
   showWhy,
   focusRef,
   onOpenEvent,
+  onRemove,
+  onUndoStart,
+  onJoin,
 }: OpenTopicProps) {
   const editor = useTopicEditor();
   const containerRef = useRef<HTMLDivElement>(null);
-  const renderer = useMessageRenderer(timeline, editor, threadId, onOpenEvent);
+  /* an answer goes to the thread of the message it answers, or starts one on it; that
+     is not always the topic's thread */
+  const replyThreadOf = useCallback(
+    (eventId: string) => {
+      const m = topic.msgs.find((x) => x.id === eventId);
+      return m ? replyThread(m) : threadId;
+    },
+    [topic, threadId]
+  );
+  /* What is written goes to the topic's latest message: into the topic's thread if that
+     message is in it, else into a thread on that message (or the one it is in), so that
+     other clients show the answer where it belongs. */
+  const latest = latestThread(topic);
+  const renderer = useMessageRenderer(timeline, editor, latest, replyThreadOf, onOpenEvent);
+  const { sendThread, replying, sendTo, follow } = renderer;
+  useEffect(() => follow(latest), [follow, latest]);
+
+  /* In a room of more than two, the user can send to the topic's thread instead: Alt+Up
+     and Alt+Down in the composer, or a click. In a conversation of two it does not matter
+     to anyone, so there is nothing to choose. */
+  const pair = useIsTwoPersonRoom();
+  const targets = useMemo(
+    () => [...new Set([threadId, latest, sendThread])],
+    [threadId, latest, sendThread]
+  );
+  const choosing = !pair && !replying && targets.length > 1;
+  const targetLabel = (target: string) => {
+    if (target === threadId) return 'the topic’s thread';
+    const m = topic.msgs.find((x) => x.id === target);
+    return m ? `${names[m.sender] || m.sender}: “${snippet(m.body)}”` : 'another thread';
+  };
+  /* what the choice means for people who do not use Trellis */
+  const targetHint = (target: string) =>
+    target === threadId
+      ? 'Other clients show your message in the topic’s thread.'
+      : 'Other clients show your message in a thread on this message.';
+
+  /* a thread on a loose message would make it a topic of its own: keep it here */
+  const keepTogether = () => {
+    const join = joinFor(topic, sendThread, threadId);
+    if (join) onJoin(join.id, join.anchor);
+  };
+
+  const handleComposerKey = (evt: KeyboardEvent) => {
+    keepTogether();
+    const step = { ArrowUp: -1, ArrowDown: 1 }[evt.key];
+    if (!step || !evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || !choosing) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    const next = targets[targets.indexOf(sendThread) + step];
+    if (next) sendTo(next);
+  };
+  /* without a thread, the topic is a run of loose messages: none is marked, but each can
+     still be removed */
+  const threaded = useMemo(() => hasThread(topic, threadId), [topic, threadId]);
 
   return (
     <div ref={containerRef} className={css.TopicMessages}>
@@ -105,10 +191,62 @@ function OpenTopic({
         const newDay = !prev || !sameDay(prev.ts, m.ts);
         const collapse =
           !!prev && !newDay && prev.sender === m.sender && m.ts - prev.ts < COLLAPSE_WITHIN;
+        const message = renderer.message(m.event, collapse, m.id === highlightId);
+        const outside = isOutside(m, threadId);
+        const removeId = outside ? removable(m, topic, threadId) : undefined;
+        /* one note per run of such messages */
+        const noted = !prev || !isOutside(prev, threadId);
+        /* the first message of a topic that the user started or split off */
+        const chosen = !outside && i === 0 && !!m.start;
+        /* a small button in the gap left of the message; always there on a marked
+           message, else only on hover */
+        const removeButton = (quiet: boolean) =>
+          removeId && (
+            <button
+              className={quiet ? `${css.GutterButton} ${css.GutterButtonQuiet}` : css.GutterButton}
+              type="button"
+              title="Remove from topic: it starts a topic of its own"
+              aria-label="Remove from topic"
+              onClick={() => onRemove(topic, removeId)}
+            >
+              ✕
+            </button>
+          );
         return (
           <Fragment key={m.id}>
             {newDay && renderer.dayDivider(m.ts)}
-            {renderer.message(m.event, collapse, m.id === highlightId)}
+            {outside && threaded && (
+              <div className={css.Outside} data-outside={outsideReason(m)}>
+                {message}
+                {removeButton(false)}
+                {noted && (
+                  <Text className={css.MarkNote} size="T200">
+                    Not in this thread: {OUTSIDE_REASON[outsideReason(m)]}
+                  </Text>
+                )}
+              </div>
+            )}
+            {outside && !threaded && (
+              <div className={css.Hoverable}>
+                {message}
+                {removeButton(true)}
+              </div>
+            )}
+            {chosen && (
+              <div className={css.Hoverable}>
+                {message}
+                <button
+                  className={`${css.GutterButton} ${css.GutterButtonQuiet}`}
+                  type="button"
+                  title="Undo: this message starts a topic by your choice"
+                  aria-label="Undo the start of a topic here"
+                  onClick={() => onUndoStart(m.id)}
+                >
+                  ↶
+                </button>
+              </div>
+            )}
+            {!outside && !chosen && message}
             {showWhy && (
               <Text className={css.Why} size="T200">
                 {m.why}
@@ -118,10 +256,48 @@ function OpenTopic({
         );
       })}
       {composing && (
-        <div className={css.TopicComposer}>
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+        <div
+          className={css.TopicComposer}
+          onKeyDownCapture={handleComposerKey}
+          onPasteCapture={keepTogether}
+          onDropCapture={keepTogether}
+          onClickCapture={keepTogether}
+        >
+          {replying && sendThread !== threadId && (
+            <Text className={css.ComposerNote} size="T200">
+              <span className={css.Faint}>
+                This reply goes into a thread on the message it answers, not into the topic&apos;s
+                thread.
+              </span>
+            </Text>
+          )}
+          {choosing && (
+            <Text className={css.ComposerNote} size="T200" data-send-to={sendThread}>
+              <span className={css.Faint}>Send to</span>
+              {targets.map((target) => (
+                <button
+                  key={target}
+                  className={target === sendThread ? css.TargetOn : css.Target}
+                  type="button"
+                  aria-pressed={target === sendThread}
+                  title={targetHint(target)}
+                  onClick={() => sendTo(target)}
+                >
+                  {targetLabel(target)}
+                </button>
+              ))}
+              <span
+                className={css.Faint}
+                title="While you write, Alt+↑ and Alt+↓ change where the message is sent. What you have typed moves along. Here it stays in this topic either way."
+              >
+                switch with Alt+↑ / Alt+↓
+              </span>
+            </Text>
+          )}
           <TopicComposer
             editor={editor}
-            threadId={threadId}
+            threadId={sendThread}
             containerRef={containerRef}
             focusRef={focusRef}
           />
@@ -149,13 +325,19 @@ export function TopicStack({ timeline, focusRef }: TopicStackProps) {
   } = useRoomMessages(timeline, prefs.topics.depth);
 
   /* messages the user posted with "+ New topic" start a topic, whatever the timing says */
-  const [starts, addStarts] = useTopicStarts();
+  const [starts, addStarts, removeStarts] = useTopicStarts();
+  /* ... and messages the user answered inside a topic stay in it */
+  const [joins, addJoin] = useTopicJoins();
   const msgs = useMemo(
     () =>
-      loaded.some((m) => starts.has(m.id))
-        ? loaded.map((m) => (starts.has(m.id) ? { ...m, start: true } : m))
+      loaded.some((m) => starts.has(m.id) || joins[m.id])
+        ? loaded.map((m) =>
+            starts.has(m.id) || joins[m.id]
+              ? { ...m, start: starts.has(m.id) || undefined, join: joins[m.id] }
+              : m
+          )
         : loaded,
-    [loaded, starts]
+    [loaded, starts, joins]
   );
 
   /* unread marks are counted against the read receipt as it was when the room was opened,
@@ -255,6 +437,26 @@ export function TopicStack({ timeline, focusRef }: TopicStackProps) {
       setHighlightId(eventId);
     },
     [topicOfMessage]
+  );
+
+  /* the topic the user is reading stays open; the message becomes a topic of its own,
+     and loose messages after it are sorted again */
+  const handleRemove = useCallback(
+    (topic: Topic<TrellisMessage>, messageId: string) => {
+      addStarts([messageId]);
+      setHighlightId(undefined);
+      setOpenAnchor(topic.msgs[0].id);
+    },
+    [addStarts]
+  );
+
+  const handleUndoStart = useCallback(
+    (messageId: string) => {
+      removeStarts([messageId]);
+      setHighlightId(undefined);
+      setOpenAnchor(messageId);
+    },
+    [removeStarts]
   );
 
   /* ---- writing ---- */
@@ -375,15 +577,19 @@ export function TopicStack({ timeline, focusRef }: TopicStackProps) {
                 </button>
                 {isOpen && (
                   <OpenTopic
-                    key={threadIdOf(topic)}
+                    key={topicThread(topic)}
                     timeline={timeline}
                     topic={topic}
-                    threadId={threadIdOf(topic)}
+                    threadId={topicThread(topic)}
+                    names={names}
                     composing={!composingNew}
                     highlightId={highlightId}
                     showWhy={prefs.topics.why}
                     focusRef={focusRef}
                     onOpenEvent={handleOpenEvent}
+                    onRemove={handleRemove}
+                    onUndoStart={handleUndoStart}
+                    onJoin={addJoin}
                   />
                 )}
               </section>

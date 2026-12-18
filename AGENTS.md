@@ -162,9 +162,52 @@ composer, settings).
     Cinny's `useMarkAsRead()`. Cinny's always carries `thread_id: "main"`, which the server
     refuses (400) when the room's newest event is a thread reply, as it mostly is with
     topic replies; the room then looked read here and unread on every other sign-in.
+  - Messages outside the topic's thread (owner's request, 17 Dec 2026). A topic's thread
+    is its first message plus the thread replies to it (`topicThread()` in `topics.ts`).
+    Grouping also puts other messages into the topic: timing guesses, plain replies, and
+    other threads whose first message was guessed in. Pure helpers at the end of
+    `topics.ts`: `isOutside()`, `hasThread()`, `outsideReason()`, `replyThread()`,
+    `removable()`.
+    - Mark: in a topic that has a thread (someone answered in it), each outside message
+      has a faint dashed line on the left, and the first of a run has the note "Not in
+      this thread: …" below it (nothing appears on hover; owner's request). A topic of
+      loose messages only has no thread yet, so nothing is marked there.
+    - "Remove from topic" is a small ✕ in the gap between the dashed line and the message
+      (`GutterButton`; red on hover, tooltip; in a topic without a thread it shows only on
+      hover). It adds the message's id to `mxov.starts.<user id>`, the list "+ New topic" uses, so grouping
+      starts a topic there. `start` now comes before the plain-reply rule in `place()`,
+      after the thread rule: a thread reply leaves with its thread's first message. The
+      first message of a topic started this way (or with "+ New topic") shows ↶ (undo) in
+      the same place on hover. Still on this device only; room account data
+      is next step 4.
+    - Writing (owner's request, 18 Dec 2026): what is typed in the topic's composer goes
+      to the topic's latest message (`latestThread()`): into the topic's thread if that
+      message is in it, else into the thread that message is in, or a new thread on it.
+      Clients without Trellis so show the answer under the message it answers, whether
+      that message was merged by timing or by a plain reply. In a room of more than two,
+      a line above the composer ("Send to …") offers the topic's thread instead: Alt+↑ /
+      Alt+↓ in the composer, or a click. The line names the keys ("switch with Alt+↑ /
+      Alt+↓") and its tooltips say what other clients show for each choice. In a
+      conversation of two (`useIsTwoPersonRoom()`) there is no choice. The target follows
+      new messages only while nothing is typed.
+    - One topic: a loose message that gets a thread would become a topic of its own
+      (`rootNew`). So when the user writes to such a thread, the message's id is stored
+      with the id of the message before it (localStorage `mxov.joins.<user id>`, latest
+      500, this device only; `joinFor()`), and `place()` keeps a message with `join` in
+      that message's topic (after `start`, before the reply rule; kind `join`). ✕ still
+      removes it.
+    - Reply (Cinny's button on one message): the answer goes to the thread that message
+      is in, or a new thread on it, until it is sent or cancelled; then the composer is
+      back where it was. `useMessageRenderer()` has its own reply handler instead of
+      Cinny's `useReplyClickHandler()` and returns `sendThread`, `replying`, `sendTo()`
+      and `follow()`. `TopicComposer` passes `sendThread` to Cinny's `RoomInput`, which
+      stays mounted: when its thread changes it stores the text as the old thread's draft
+      and empties the editor in an effect clean-up, so the renderer fetches the text from
+      that draft in an effect of its own, afterwards. (Remounting `RoomInput` with a key
+      does not work: the old one's clean-up empties the shared editor after the new one
+      has loaded its draft.)
   - Known gaps: a message being sent shows only once the server has it (the stack does not
-    render Cinny's `OutboxView`); answering a message of another thread from inside a topic
-    uses the topic's thread, not that message's; Cinny's own links to a room (search,
+    render Cinny's `OutboxView`); Cinny's own links to a room (search,
     notifications, its Home/Direct/Space lists) open it in Cinny's layout, not beside the
     overview, though the pane there is the topic stack too; a room listed in two sections
     is marked as open in both.

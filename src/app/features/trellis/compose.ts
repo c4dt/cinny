@@ -25,8 +25,9 @@ export function composeTargetAtomFor(roomId: string): PrimitiveAtom<ComposeTarge
   return target;
 }
 
-/* Ids of messages the user posted with "+ New topic". Grouping starts a topic at each, so
-   that timing cannot glue it to the previous topic. Kept on this device only. */
+/* Ids of messages the user posted with "+ New topic" or took out of a topic with "Remove
+   from topic". Grouping starts a topic at each, whatever timing and replies say. Kept on
+   this device only. */
 const MAX_STARTS = 500;
 const startsKey = (userId: string) => `mxov.starts.${userId}`;
 
@@ -61,4 +62,51 @@ export function topicStartsAtomFor(userId: string): PrimitiveAtom<string[]> {
     starts.set(userId, startsAtom);
   }
   return startsAtom;
+}
+
+/* Messages kept in a topic by the user: message id -> id of the message before it in that
+   topic. Written when the user answers a loose message from inside a topic, in a thread on
+   that message; without it, grouping would make that message a topic of its own (rootNew).
+   Kept on this device only. */
+const MAX_JOINS = 500;
+const joinsKey = (userId: string) => `mxov.joins.${userId}`;
+export type TopicJoins = Record<string, string>;
+
+function readJoins(userId: string): TopicJoins {
+  try {
+    const stored = JSON.parse(localStorage.getItem(joinsKey(userId)) || '{}');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+    return Object.fromEntries(
+      Object.entries(stored).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string'
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
+const joins = new Map<string, PrimitiveAtom<TopicJoins>>();
+
+/** One atom per signed-in user. Setting it also stores the latest 500 entries. */
+export function topicJoinsAtomFor(userId: string): PrimitiveAtom<TopicJoins> {
+  let joinsAtom = joins.get(userId);
+  if (!joinsAtom) {
+    const base = atom(readJoins(userId));
+    joinsAtom = atom(
+      (get) => get(base),
+      (get, set, update) => {
+        const value = typeof update === 'function' ? update(get(base)) : update;
+        const next = Object.fromEntries(Object.entries(value).slice(-MAX_JOINS));
+        set(base, next);
+        try {
+          localStorage.setItem(joinsKey(userId), JSON.stringify(next));
+        } catch {
+          /* storage full or blocked: the entries then last only for this page load */
+        }
+      }
+    ) as PrimitiveAtom<TopicJoins>;
+    joins.set(userId, joinsAtom);
+  }
+  return joinsAtom;
 }

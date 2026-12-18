@@ -35,7 +35,13 @@ import { useObservableValue } from '../../hooks/useObservableValue';
 import { useSetting } from '../../state/hooks/settings';
 import { getLatestEditEvent } from '../../utils/room';
 import { useTimelineBatch, useTimelineRelations } from '../room/hooks/useTimeline';
-import { ComposeTarget, composeTargetAtomFor, topicStartsAtomFor } from './compose';
+import {
+  ComposeTarget,
+  composeTargetAtomFor,
+  TopicJoins,
+  topicJoinsAtomFor,
+  topicStartsAtomFor,
+} from './compose';
 import { prefsAtomFor } from './prefs';
 import { TopicMessage, TopicRelation } from './topics';
 
@@ -239,8 +245,11 @@ export function useSetComposeTarget(): (target: ComposeTarget) => void {
   return useSetAtom(composeTargetAtomFor(useRoom()));
 }
 
-/** Ids of the messages the user posted as a new topic, and a function to add some. */
-export function useTopicStarts(): [Set<string>, (ids: string[]) => void] {
+/**
+ * Ids of the messages that start a topic by the user's choice (posted as a new topic, or
+ * removed from the topic they were sorted into), and functions to add and to drop some.
+ */
+export function useTopicStarts(): [Set<string>, (ids: string[]) => void, (ids: string[]) => void] {
   const ct = useClient();
   const [list, setList] = useAtom(topicStartsAtomFor(ct.session.userId));
   const starts = useMemo(() => new Set(list), [list]);
@@ -248,7 +257,33 @@ export function useTopicStarts(): [Set<string>, (ids: string[]) => void] {
     (ids: string[]) => setList((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]),
     [setList]
   );
-  return [starts, add];
+  const remove = useCallback(
+    (ids: string[]) => setList((prev) => prev.filter((id) => !ids.includes(id))),
+    [setList]
+  );
+  return [starts, add, remove];
+}
+
+/** Messages kept in a topic by the user (id -> id of the message before it), and a
+    function to add one. */
+export function useTopicJoins(): [TopicJoins, (id: string, anchor: string) => void] {
+  const ct = useClient();
+  const [joins, setJoins] = useAtom(topicJoinsAtomFor(ct.session.userId));
+  const add = useCallback(
+    (id: string, anchor: string) =>
+      setJoins((prev) => (prev[id] === anchor ? prev : { ...prev, [id]: anchor })),
+    [setJoins]
+  );
+  return [joins, add];
+}
+
+/** Is this a conversation of two (joined or invited), such as a DM? */
+export function useIsTwoPersonRoom(): boolean {
+  const ct = useClient();
+  const summary = useObservableValue(ct.roomToSummary).get(useRoom());
+  const count =
+    (summary?.['m.joined_member_count'] ?? 0) + (summary?.['m.invited_member_count'] ?? 0);
+  return count > 0 && count <= 2;
 }
 
 /** The user's Trellis preferences, with a setter that also stores them. */

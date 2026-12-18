@@ -8,15 +8,18 @@ src/app/features/room/thread-view/TimelineView.tsx; compare with that file when 
 merge breaks this one.
 */
 import React, {
+  MouseEventHandler,
   MutableRefObject,
   ReactNode,
   RefObject,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react';
+import { useAtomValue, useStore } from 'jotai';
 import { ReactEditor } from 'slate-react';
-import { Editor } from 'slate';
+import { Editor, Transforms } from 'slate';
 import { Text, config } from 'folds';
 import { Reply, RedactedContent } from '../../components/message';
 import { fallbackReply, getLatestEditEvent, getReplyId } from '../../utils/room';
@@ -40,7 +43,6 @@ import { useRoomMembersAPI, useRoomMembersAPIWithCache } from '../../hooks/useRo
 import { useGetRoomName } from '../../hooks/storage/useGetRoomName';
 import { useRoomHeroes } from '../../hooks/storage/useRoomHeros';
 import {
-  useReplyClickHandler,
   useTimelineRelations,
   useUpArrowEdit,
   useUserClickHandler,
@@ -52,7 +54,12 @@ import { useMessageParserOptions } from '../../hooks/useMessageParserOptions';
 import { MessageContent } from '../../components/MessageContent';
 import { MessageEditor } from '../room/message/MessageEditor';
 import { useSendReaction } from '../room/hooks/useSendReaction';
-import { useEditor } from '../../components/editor';
+import { isEmptyEditor, useEditor } from '../../components/editor';
+import {
+  composerToDraftAtom,
+  composerToReplyDraftAtom,
+  getComposerId,
+} from '../../state/room/roomInputDrafts';
 import { RoomInput } from '../room/RoomInput';
 import { RoomInputPlaceholder } from '../room/RoomInputPlaceholder';
 import { useCanMessage } from '../room/hooks/useCanMessage';
@@ -74,14 +81,16 @@ export type TrellisFocusRef = MutableRefObject<boolean>;
 
 type TopicComposerProps = {
   editor: TrellisEditor;
-  /** The thread the messages go to: the topic's first message, or the thread that is in. */
+  /** The thread the messages go to. */
   threadId: string;
   /** Files dropped on this element are attached. */
   containerRef: RefObject<HTMLElement>;
   focusRef: TrellisFocusRef;
 };
 
-/** Cinny's composer, sending into a thread. Typing anywhere on the page focuses it. */
+/** Cinny's composer, sending into a thread. Typing anywhere on the page focuses it. The
+    thread may change while it is shown; see useMessageRenderer() for what happens to the
+    text typed so far. */
 export function TopicComposer({ editor, threadId, containerRef, focusRef }: TopicComposerProps) {
   const canMessage = useCanMessage();
 
@@ -116,11 +125,20 @@ export type MessageRenderer = {
    */
   message: (event: TrellisEvent, collapse: boolean, highlight: boolean) => ReactNode;
   dayDivider: (ts: number) => ReactNode;
+  /** The thread the composer has to send to now. */
+  sendThread: string;
+  /** The user is answering one message (Cinny's "Reply"); sendThread is that message's. */
+  replying: boolean;
+  /** Send to this thread from now on (the user's choice). Text already typed moves along. */
+  sendTo: (threadId: string) => void;
+  /** The same, but only while nothing is typed and no message is being answered. */
+  follow: (threadId: string) => void;
 };
 
 /**
  * @param editor the composer that "reply" and "edit last message" belong to.
- * @param threadId the thread that composer sends to.
+ * @param threadId the thread that composer sends to at first; see sendTo() and follow().
+ * @param replyThreadOf the thread an answer to the given message goes to.
  * @param onOpenEvent called with an event id when the user clicks the quoted message above
  * a reply.
  */
@@ -128,6 +146,7 @@ export function useMessageRenderer(
   timeline: TrellisTimeline,
   editor: TrellisEditor,
   threadId: string,
+  replyThreadOf: (eventId: string) => string,
   onOpenEvent: (eventId: string) => void
 ): MessageRenderer {
   const ct = useClient();
@@ -188,7 +207,98 @@ export function useMessageRenderer(
 
   const handleUserClick = useUserClickHandler();
   const handleUsernameClick = useUsernameClickHandler(editor);
-  const [replyDraft, handleReplyClick] = useReplyClickHandler(editor, threadId);
+
+  /* Where the composer sends. Cinny's composer sends to one thread and keeps its drafts
+     per thread; here the thread changes: the caller chooses it (sendTo, follow), and an
+     answer follows the answered message (Cinny's useReplyClickHandler() would always
+     answer in the composer's thread) until it is sent or cancelled. Text already typed
+     moves along. */
+  const store = useStore();
+  const [base, setBase] = useState(threadId);
+  const [replyAt, setReplyAt] = useState<string>();
+  const sendThread = replyAt ?? base;
+  const baseRef = useRef(base);
+  baseRef.current = base;
+  const replyAtRef = useRef(replyAt);
+  replyAtRef.current = replyAt;
+  const replyDraft = useAtomValue(composerToReplyDraftAtom(getComposerId(roomId, sendThread)));
+
+  /* Text already typed has to move along. When its thread changes, Cinny's composer stores
+     the text as the old thread's draft and empties the editor (an effect clean-up, so only
+     after the render). The text is therefore fetched from that draft afterwards, in the
+     effect below, which runs after the composer's. */
+  const movedFrom = useRef<string>();
+  const moveText = useCallback(
+    (from: string, to: string) => {
+      if (from === to) return;
+      store.set(composerToReplyDraftAtom(getComposerId(roomId, from)), undefined);
+      /* several moves before the effect runs: the text is still where it first was */
+      movedFrom.current ??= from;
+    },
+    [store, roomId]
+  );
+  useEffect(() => {
+    const from = movedFrom.current;
+    movedFrom.current = undefined;
+    if (from === undefined || from === sendThread) return;
+    const draftAtom = composerToDraftAtom(getComposerId(roomId, from));
+    const text = store.get(draftAtom);
+    if (!text) return;
+    store.set(draftAtom, undefined);
+    Transforms.insertFragment(editor, text, { at: Editor.end(editor, []) });
+    Transforms.select(editor, Editor.end(editor, []));
+  }, [sendThread, store, roomId, editor]);
+
+  const sendTo = useCallback(
+    (to: string) => {
+      if (!replyAtRef.current) moveText(baseRef.current, to);
+      baseRef.current = to;
+      setBase(to);
+      setTimeout(() => ReactEditor.focus(editor), 100);
+    },
+    [moveText, editor]
+  );
+
+  const follow = useCallback(
+    (to: string) => {
+      if (replyAtRef.current || !isEmptyEditor(editor)) return;
+      baseRef.current = to;
+      setBase(to);
+    },
+    [editor]
+  );
+
+  const handleReplyClick: MouseEventHandler<HTMLButtonElement> = useCallback(
+    (evt) => {
+      const eventId = evt.currentTarget.getAttribute('data-event-id');
+      const userId = evt.currentTarget.getAttribute('data-sender-id');
+      if (!eventId || !userId) return;
+      const to = replyThreadOf(eventId);
+      moveText(replyAtRef.current ?? baseRef.current, to);
+      replyAtRef.current = to;
+      setReplyAt(to);
+      store.set(composerToReplyDraftAtom(getComposerId(roomId, to)), { userId, eventId });
+      setTimeout(() => ReactEditor.focus(editor), 100);
+    },
+    [replyThreadOf, moveText, store, roomId, editor]
+  );
+
+  /* the reply was sent or cancelled: back to where the composer was */
+  useEffect(() => {
+    if (replyAt === undefined || replyDraft) return;
+    moveText(replyAt, baseRef.current);
+    replyAtRef.current = undefined;
+    setReplyAt(undefined);
+  }, [replyAt, replyDraft, moveText]);
+
+  /* do not leave a reply behind in a composer that is gone */
+  useEffect(
+    () => () => {
+      const at = replyAtRef.current;
+      if (at) store.set(composerToReplyDraftAtom(getComposerId(roomId, at)), undefined);
+    },
+    [store, roomId]
+  );
   const { reactionSender, handleAddReaction } = useSendReaction(reactions, redacted);
 
   const handleEdit = useCallback(
@@ -319,5 +429,12 @@ export function useMessageRenderer(
 
   const dayDivider = (ts: number) => <ComboDivider messageSpacing={messageSpacing} ts={ts} />;
 
-  return { message, dayDivider };
+  return {
+    message,
+    dayDivider,
+    sendThread,
+    replying: replyAt !== undefined,
+    sendTo,
+    follow,
+  };
 }

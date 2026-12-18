@@ -568,6 +568,125 @@ expect(
   "from Cinny's view, one more click on the icon leads back to the overview"
 );
 
+// ---- messages outside the topic's thread ----
+await p.goto(APP + '/trellis/');
+await p.waitForTimeout(4000);
+await row(ROOM, SPACE).locator('button').first().click();
+await p.waitForTimeout(4000);
+const post = async (as, body) =>
+  (
+    await api(
+      as,
+      'PUT',
+      `/rooms/${encodeURIComponent(ROOM)}/send/m.room.message/out${Date.now()}`,
+      { msgtype: 'm.text', body }
+    )
+  ).event_id;
+const bob2 = await login('bob');
+await post(token, 'which day shall we take for the planning meeting');
+const stray = await post(bob2, 'unrelated: the printer is out of paper');
+await api(bob2, 'POST', '/logout', {});
+await p.waitForTimeout(3000);
+const openTopic = p.locator('section[data-topic-id]:has(> button[aria-expanded="true"])');
+const openId = await openTopic.getAttribute('data-topic-id');
+const strayBox = p.locator(`[data-outside]:has([data-message-id="${stray}"])`);
+expect(
+  (await strayBox.getAttribute('data-outside').catch(() => null)) === 'guess' &&
+    (await openTopic.getByText('Not in this thread').count()) > 0 &&
+    (await strayBox.getByRole('button', { name: 'Remove from topic' }).isVisible()),
+  "a loose message glued to the topic by timing is marked as not in the topic's thread"
+);
+await p.screenshot({ path: S + '/outside-mark.png' });
+const topicCount = await p.locator('section[data-topic-id]').count();
+const sendTo = openTopic.locator('[data-send-to]');
+expect(
+  (await sendTo.getAttribute('data-send-to').catch(() => null)) === stray &&
+    (await sendTo.getByRole('button').count()) === 2 &&
+    (await sendTo.getByRole('button', { pressed: true }).innerText()).includes('unrelated'),
+  "the composer offers the topic's thread and that message, and is set to that message"
+);
+await p.keyboard.type('I will refill it');
+await p.keyboard.press('Enter');
+await p.waitForTimeout(2500);
+sent = (await latest(3))[0];
+expect(
+  sent?.content.body === 'I will refill it' &&
+    sent?.content['m.relates_to']?.rel_type === 'm.thread' &&
+    sent?.content['m.relates_to']?.event_id === stray,
+  "what is typed then is a thread reply to that message, not to the topic's first message"
+);
+expect(
+  (await p.locator('section[data-topic-id]').count()) === topicCount &&
+    (await openTopic.getAttribute('data-topic-id')) === openId &&
+    (await openTopic.locator(`[data-message-id="${sent?.event_id}"]`).count()) === 1 &&
+    (await sendTo.getAttribute('data-send-to').catch(() => null)) === stray,
+  'the topic stays in one piece, and the composer stays on that thread'
+);
+await p.screenshot({ path: S + '/outside-answered.png' });
+await p.keyboard.type('Thursday');
+await p.keyboard.press('Alt+ArrowUp');
+await p.waitForTimeout(800);
+expect(
+  (await sendTo.getAttribute('data-send-to').catch(() => null)) === openId,
+  "Alt+Up in the composer switches to the topic's thread"
+);
+await p.keyboard.type(' then');
+await p.keyboard.press('Enter');
+await p.waitForTimeout(2500);
+sent = (await latest(3))[0];
+expect(
+  sent?.content.body === 'Thursday then' &&
+    sent?.content['m.relates_to']?.rel_type === 'm.thread' &&
+    sent?.content['m.relates_to']?.event_id === openId,
+  `the text typed before and after the switch goes to the topic's thread (${sent?.content.body})`
+);
+expect(
+  (await sendTo.count()) === 0,
+  "with the latest message in the topic's thread there is nothing to choose"
+);
+await strayBox.locator('[data-message-id]').hover();
+await strayBox.locator(`button[data-event-id="${stray}"]`).nth(1).click();
+await p.waitForTimeout(800);
+expect(
+  (await openTopic.getByText('This reply goes into a thread on the message').count()) === 1,
+  'Reply on the message: the composer says that the reply goes into a thread on it'
+);
+await p.keyboard.type('paper is in the cupboard');
+await p.keyboard.press('Enter');
+await p.waitForTimeout(2500);
+sent = (await latest(3))[0];
+expect(
+  sent?.content['m.relates_to']?.rel_type === 'm.thread' &&
+    sent?.content['m.relates_to']?.event_id === stray &&
+    sent?.content['m.relates_to']?.['m.in_reply_to']?.event_id === stray &&
+    (await p.locator('section[data-topic-id]').count()) === topicCount,
+  'the reply is in the thread on that message, and the topic is still one'
+);
+await strayBox.getByRole('button', { name: 'Remove from topic' }).click();
+await p.waitForTimeout(1500);
+expect(
+  (await p.locator('section[data-topic-id]').count()) === topicCount + 1 &&
+    (await openTopic.getAttribute('data-topic-id')) === openId &&
+    (await openTopic.locator(`[data-message-id="${stray}"]`).count()) === 0,
+  '"Remove from topic" makes it a topic of its own; the topic read stays open'
+);
+await p.locator(`section[data-topic-id="${stray}"] > button`).click();
+await p.waitForTimeout(1000);
+expect(
+  (await openTopic.getAttribute('data-topic-id')) === stray &&
+    (await openTopic.locator('[data-message-id]').count()) === 3,
+  'the new topic holds the message and its thread'
+);
+await p.screenshot({ path: S + '/outside-removed.png' });
+await p.locator(`[data-message-id="${stray}"]`).hover();
+await p.getByRole('button', { name: 'Undo' }).click();
+await p.waitForTimeout(1500);
+expect(
+  (await p.locator('section[data-topic-id]').count()) === topicCount &&
+    (await strayBox.count()) === 1,
+  '"Undo" on its first message puts it back'
+);
+
 await api(token, 'POST', '/logout', {});
 console.log('screenshots in ' + S);
 console.log([...new Set(errors)].slice(0, 12).join('\n'));
