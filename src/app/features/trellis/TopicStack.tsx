@@ -81,7 +81,7 @@ function peopleOf(topic: Topic<TrellisMessage>, names: Record<string, string>): 
 const OUTSIDE_REASON: Record<OutsideReason, string> = {
   guess: 'placed here by timing and names',
   reply: 'a plain reply',
-  thread: 'in another thread',
+  thread: 'in a thread on another message',
   join: 'kept here because you answered it here',
 };
 
@@ -180,9 +180,10 @@ function OpenTopic({
     const next = targets[targets.indexOf(sendThread) + step];
     if (next) sendTo(next);
   };
-  /* without a thread, the topic is a run of loose messages: none is marked, but each can
-     still be removed */
+  /* Without a thread, the topic is a run of loose messages that only Trellis shows
+     together. They are marked the same way; only the note's words differ. */
   const threaded = useMemo(() => hasThread(topic, threadId), [topic, threadId]);
+  const noteStart = threaded ? 'Not in this thread' : 'Merged into this topic';
 
   return (
     <div ref={containerRef} className={css.TopicMessages}>
@@ -198,38 +199,30 @@ function OpenTopic({
         const noted = !prev || !isOutside(prev, threadId);
         /* the first message of a topic that the user started or split off */
         const chosen = !outside && i === 0 && !!m.start;
-        /* a small button in the gap left of the message; always there on a marked
-           message, else only on hover */
-        const removeButton = (quiet: boolean) =>
-          removeId && (
-            <button
-              className={quiet ? `${css.GutterButton} ${css.GutterButtonQuiet}` : css.GutterButton}
-              type="button"
-              title="Remove from topic: it starts a topic of its own"
-              aria-label="Remove from topic"
-              onClick={() => onRemove(topic, removeId)}
-            >
-              ✕
-            </button>
-          );
+        /* a small button in the gap left of the message */
+        const removeButton = removeId && (
+          <button
+            className={css.GutterButton}
+            type="button"
+            title="Remove from topic: it starts a topic of its own"
+            aria-label="Remove from topic"
+            onClick={() => onRemove(topic, removeId)}
+          >
+            ✕
+          </button>
+        );
         return (
           <Fragment key={m.id}>
             {newDay && renderer.dayDivider(m.ts)}
-            {outside && threaded && (
+            {outside && (
               <div className={css.Outside} data-outside={outsideReason(m)}>
                 {message}
-                {removeButton(false)}
+                {removeButton}
                 {noted && (
                   <Text className={css.MarkNote} size="T200">
-                    Not in this thread: {OUTSIDE_REASON[outsideReason(m)]}
+                    {noteStart}: {OUTSIDE_REASON[outsideReason(m)]}
                   </Text>
                 )}
-              </div>
-            )}
-            {outside && !threaded && (
-              <div className={css.Hoverable}>
-                {message}
-                {removeButton(true)}
               </div>
             )}
             {chosen && (

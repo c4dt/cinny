@@ -168,13 +168,15 @@ composer, settings).
     other threads whose first message was guessed in. Pure helpers at the end of
     `topics.ts`: `isOutside()`, `hasThread()`, `outsideReason()`, `replyThread()`,
     `removable()`.
-    - Mark: in a topic that has a thread (someone answered in it), each outside message
-      has a faint dashed line on the left, and the first of a run has the note "Not in
-      this thread: …" below it (nothing appears on hover; owner's request). A topic of
-      loose messages only has no thread yet, so nothing is marked there.
+    - Mark: each outside message has a faint dashed line on the left, and the first of a
+      run has a note with the reason below it (nothing appears on hover; owner's request).
+      The note starts "Not in this thread: …" in a topic that has a thread (someone
+      answered in it). A topic of loose messages only has no thread yet (`hasThread()`);
+      there, every message after the first is marked and the note starts "Merged into
+      this topic: …" (owner's request, 19 Dec 2026: other clients show such messages
+      apart, and Trellis gave no reason for the merge).
     - "Remove from topic" is a small ✕ in the gap between the dashed line and the message
-      (`GutterButton`; red on hover, tooltip; in a topic without a thread it shows only on
-      hover). It adds the message's id to `mxov.starts.<user id>`, the list "+ New topic" uses, so grouping
+      (`GutterButton`; red on hover, tooltip). It adds the message's id to `mxov.starts.<user id>`, the list "+ New topic" uses, so grouping
       starts a topic there. `start` now comes before the plain-reply rule in `place()`,
       after the thread rule: a thread reply leaves with its thread's first message. The
       first message of a topic started this way (or with "+ New topic") shows ↶ (undo) in
