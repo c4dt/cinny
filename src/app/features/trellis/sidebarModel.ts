@@ -269,6 +269,39 @@ export const sectionRooms = (section: Section): OverviewRoom[] => [
   ...section.subs.flatMap(sectionRooms),
 ];
 
+const isUnread = (r: OverviewRoom) => r.unread > 0 || r.dot;
+
+/**
+ * The first room with unread messages (count or dot) as the section lists them: its DMs,
+ * its rooms (both alphabetical), then its sub-spaces. `path` holds the ids of the sections
+ * from this one down to the one listing the room.
+ */
+export function firstUnread(section: Section): { roomId: string; path: string[] } | undefined {
+  const own =
+    [...section.dms].sort(byName).find(isUnread) ?? [...section.rooms].sort(byName).find(isUnread);
+  if (own) return { roomId: own.id, path: [section.id] };
+  let found: { roomId: string; path: string[] } | undefined;
+  section.subs.some((sub) => {
+    found = firstUnread(sub);
+    return !!found;
+  });
+  return found && { roomId: found.roomId, path: [section.id, ...found.path] };
+}
+
+/** The sections from a top-level one down to the section with this id (its first place). */
+export function sectionPath(sections: readonly Section[], id: string): Section[] | undefined {
+  let found: Section[] | undefined;
+  sections.some((s) => {
+    if (s.id === id) found = [s];
+    else {
+      const below = sectionPath(s.subs, id);
+      if (below) found = [s, ...below];
+    }
+    return !!found;
+  });
+  return found;
+}
+
 export const unreadSum = (rooms: readonly OverviewRoom[]): number =>
   rooms.reduce((sum, r) => sum + r.unread, 0);
 

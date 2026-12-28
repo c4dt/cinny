@@ -6,7 +6,7 @@ All spaces in one compact list, one row per entry: a space is a section header w
 collapse caret, its sub-spaces are indented sub-headers. Each section shows DMs first, then
 rooms, both limited to a budget (see sidebarModel.ts) with "… N more" for the rest.
 */
-import React, { CSSProperties, MouseEvent, ReactNode, useMemo, useState } from 'react';
+import React, { CSSProperties, MouseEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import FocusTrap from 'focus-trap-react';
 import { Badge, Box, Icon, Icons, Menu, MenuItem, PopOut, RectCords, Text, config } from 'folds';
 import { useTrellisPrefs } from './cinny';
@@ -17,12 +17,21 @@ import {
   usePrefsSync,
   useSelectedRoomId,
   useSidebarOrder,
+  useSpaceFocus,
 } from './cinnyOverview';
-import { flattenSidebar, iconIdFor, spaceColorAt } from './links';
+import {
+  FLASH_MS,
+  flashColor,
+  flattenSidebar,
+  iconIdFor,
+  spaceColorAt,
+  underlayColor,
+} from './links';
 import { SpaceLink, SpaceLinks } from './SpaceLinks';
 import {
   buildModel,
   DM_SECTION,
+  firstUnread,
   hueOf,
   moveSpace,
   OTHER_SECTION,
@@ -31,6 +40,7 @@ import {
   Picked,
   recordVisit,
   Section,
+  sectionPath,
   sectionRooms,
   setExtraSpace,
   togglePin,
@@ -40,6 +50,34 @@ import * as css from './TrellisOverview.css';
 
 const depthStyle = (depth: number) => ({ '--trellis-depth': depth } as CSSProperties);
 const isSpaceSection = (id: string) => id !== DM_SECTION && id !== OTHER_SECTION;
+const byAttr = (name: string, value: string, within: Element | Document = document) =>
+  within.querySelector(`[${name}="${CSS.escape(value)}"]`);
+
+/**
+ * Scrolls the room list so that the section's header is level with its icon in the icon bar
+ * (the top-level space's or its folder's), as far as the list can scroll: it never shows
+ * empty room above its first or below its last row. Without an icon the section goes to
+ * the top.
+ */
+function alignWithIcon(place: Element, iconId?: string) {
+  const spaceId = place.getAttribute('data-space-block') ?? place.getAttribute('data-section');
+  const header = (spaceId && byAttr('data-section', spaceId, place)) || place;
+  const icon =
+    (spaceId && byAttr('data-sub-space', spaceId)) || (iconId && byAttr('data-id', iconId));
+  let scroller = place.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+    scroller = scroller.parentElement;
+  if (!icon || !scroller) {
+    place.scrollIntoView({ block: 'start' });
+    return;
+  }
+  const centre = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.top + r.height / 2;
+  };
+  /* the browser keeps scrollTop within what the list has */
+  scroller.scrollTop += centre(header) - centre(icon);
+}
 
 type OpenMenu =
   | { kind: 'room'; roomId: string; anchor: RectCords }
@@ -97,6 +135,59 @@ export function TrellisOverview() {
     model.sections.forEach(walk);
     return list;
   }, [model]);
+
+  /* A click on a space's icon in the icon bar: show the space (open it and the sub-spaces
+     down to its first unread room, if they are collapsed), open that room, then scroll. */
+  const [focus, focusDone] = useSpaceFocus();
+  const [reveal, setReveal] = useState<{ spaceId: string; iconId?: string; roomId?: string }>();
+  useEffect(() => {
+    if (!focus) return;
+    focusDone();
+    const chain = sectionPath(model.sections, focus);
+    if (!chain) return;
+    const target = firstUnread(chain[chain.length - 1]);
+    const open = [...chain.map((s) => s.id), ...(target?.path ?? [])];
+    const listedIn = target?.path[target.path.length - 1];
+    setPrefs((p) => {
+      const next = p.collapsed.filter((id) => !open.includes(id));
+      if (!target && next.length === p.collapsed.length) return p;
+      return {
+        ...p,
+        collapsed: next,
+        rvisits: target ? recordVisit(p.rvisits, target.roomId, Date.now()) : p.rvisits,
+        visits: listedIn ? recordVisit(p.visits, listedIn, Date.now()) : p.visits,
+      };
+    });
+    if (target) openRoom(target.roomId);
+    setReveal({
+      spaceId: focus,
+      iconId: iconIdFor(bar.items, chain[0].id),
+      roomId: target?.roomId,
+    });
+  }, [focus, focusDone, model, bar.items, setPrefs, openRoom]);
+  /* after the render that opened the sections */
+  useEffect(() => {
+    if (!reveal) return;
+    const block = byAttr('data-space-block', reveal.spaceId);
+    const place = block ?? byAttr('data-section', reveal.spaceId);
+    if (!place) return;
+    alignWithIcon(place, reveal.iconId);
+    /* a short flash in the space's color: the whole section, or a sub-space's header */
+    const spaceColor = place.closest<HTMLElement>('[data-space-color]')?.dataset.spaceColor;
+    if (spaceColor)
+      place.animate(
+        [
+          { backgroundColor: flashColor(spaceColor) },
+          { backgroundColor: block ? underlayColor(spaceColor) : 'transparent' },
+        ],
+        { duration: FLASH_MS, easing: 'ease-out' }
+      );
+    /* a long section: the room wins over the header */
+    if (reveal.roomId) {
+      const row = byAttr('data-room-id', reveal.roomId, block ?? place.parentElement ?? document);
+      row?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [reveal]);
 
   const now = Date.now();
   const collapsed = new Set(prefs.collapsed);
@@ -380,6 +471,7 @@ export function TrellisOverview() {
             key={s.id}
             className={css.SpaceBlock}
             data-space-block={s.id}
+            data-space-color={spaceColorAt(i)}
             style={{ borderLeftColor: spaceColorAt(i) }}
           >
             {renderSection(s, topIds)}

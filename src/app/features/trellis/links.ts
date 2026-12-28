@@ -76,6 +76,15 @@ export const SPACE_COLORS: readonly string[] = [
 /** The color of the i-th top-level space (0 = first). */
 export const spaceColorAt = (i: number): string => SPACE_COLORS[i % SPACE_COLORS.length];
 
+/** A very faint tint of the space's color, behind its section in the overview. */
+export const underlayColor = (color: string): string =>
+  `color-mix(in srgb, ${color} 10%, transparent)`;
+
+/** How long, and in which tint, a section lights up after a click on its space's icon. */
+export const FLASH_MS = 500;
+export const flashColor = (color: string): string =>
+  `color-mix(in srgb, ${color} 55%, transparent)`;
+
 /**
  * CSS for a ring in the color around the icon with this `data-id` in Cinny's icon bar: a
  * thin gap in the bar's background (`--trellis-ring-gap`), then the color. The attribute is

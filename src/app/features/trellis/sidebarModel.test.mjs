@@ -11,10 +11,12 @@ import {
   OTHER_SECTION,
   buildModel,
   decay,
+  firstUnread,
   moveSpace,
   pick,
   recordVisit,
   sectionBudget,
+  sectionPath,
   sectionRooms,
   setExtraSpace,
   togglePin,
@@ -229,4 +231,55 @@ test('sectionBudget: first space gets top and dm, later ones fall off, with floo
   assert.deepEqual(sectionBudget(BUDGET, 2), { rooms: 5, dms: 3 });
   assert.deepEqual(sectionBudget(BUDGET, 20), { rooms: 2, dms: 1 });
   assert.deepEqual(sectionBudget({ ...BUDGET, dm: 0 }, 0), { rooms: 8, dms: 1 });
+});
+
+test('firstUnread: DMs before rooms, alphabetical, then sub-spaces; a dot counts', () => {
+  const rooms = mapOf(
+    space('!lab', 'Lab', ['!general', '!reading', '!anna', '!zoe']),
+    space('!reading', 'Reading group', ['!paper']),
+    room('!general', 'general'),
+    room('!paper', 'weekly paper', { unread: 3 }),
+    room('!anna', 'Anna', { dm: true, dot: true }),
+    room('!zoe', 'Zoe', { dm: true })
+  );
+  const m = buildModel(rooms, prefs({ order: ['!lab'] }));
+  /* the DM with a dot wins over the sub-space's room with a count */
+  assert.deepEqual(firstUnread(m.sections[0]), { roomId: '!anna', path: ['!lab'] });
+  /* no DM: the sub-space's unread room, with the chain of sections down to it */
+  const noDm = buildModel(
+    mapOf(
+      space('!lab', 'Lab', ['!general', '!reading']),
+      space('!reading', 'Reading group', ['!paper']),
+      room('!general', 'general'),
+      room('!paper', 'weekly paper', { unread: 3 })
+    ),
+    prefs({ order: ['!lab'] })
+  );
+  assert.deepEqual(firstUnread(noDm.sections[0]), { roomId: '!paper', path: ['!lab', '!reading'] });
+  /* nothing unread */
+  const quiet = buildModel(
+    mapOf(space('!lab', 'Lab', ['!general']), room('!general', 'general')),
+    prefs()
+  );
+  assert.equal(firstUnread(quiet.sections[0]), undefined);
+});
+
+test('sectionPath: the chain from a top-level section down to the one with the id', () => {
+  const rooms = mapOf(
+    space('!lab', 'Lab', ['!general', '!reading']),
+    space('!reading', 'Reading group', ['!paper']),
+    space('!family', 'Family', []),
+    room('!general', 'general'),
+    room('!paper', 'weekly paper')
+  );
+  const m = buildModel(rooms, prefs({ order: ['!family', '!lab'] }));
+  assert.deepEqual(
+    sectionPath(m.sections, '!family')?.map((s) => s.id),
+    ['!family']
+  );
+  assert.deepEqual(
+    sectionPath(m.sections, '!reading')?.map((s) => s.id),
+    ['!lab', '!reading']
+  );
+  assert.equal(sectionPath(m.sections, '!nope'), undefined);
 });
