@@ -9,19 +9,22 @@ from here. When an upstream merge changes a Cinny API, the fix belongs in these 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { MessageEventWithoutRoomId } from 'neurone/lib/api/types';
+import { parseMatrixResp } from 'neurone/lib/matrix-request';
+import { postReadMarkers, PostReadMarkersOK } from 'neurone/lib/api/matrix/client/v3/rooms';
+import { getReadReceiptId } from '../../../client/storage/collections';
+import { useSettings } from '../../state/hooks/settings';
 import { Timeline } from '../../../client/room';
 import {
   DecryptionManager,
   EventDecryptionIdle,
   EventDecryptionSuccess,
 } from '../../../client/decryption';
-import { MessageEvent } from '../../../types/matrix/room';
+import { MessageEvent, ThreadId } from '../../../types/matrix/room';
 import { useClient } from '../../hooks/useClient';
 import { useRoom } from '../../hooks/useRoom';
 import { useIgnoredUsers } from '../../hooks/useIgnoredUsers';
 import { useRoomMembersAPI, useRoomMembersAPIWithCache } from '../../hooks/useRoomMembers';
 import { useUserReadReceipt } from '../../hooks/useReadReceipt';
-import { useMarkAsRead } from '../../hooks/useMarkAsRead';
 import { getLatestEditEvent } from '../../utils/room';
 import { useTimelineBatch, useTimelineRelations } from '../room/hooks/useTimeline';
 import { ComposeTarget, composeTargetAtomFor, topicStartsAtomFor } from './compose';
@@ -260,10 +263,50 @@ export function useReadUpToTs(): number | undefined {
   return useUserReadReceipt()?.ts;
 }
 
-/** Marks the room as read up to its latest message, the way Cinny does it. */
-export function useMarkRoomRead(): () => void {
-  const markAsRead = useMarkAsRead(useRoom());
-  return useCallback(() => {
-    markAsRead().catch(() => undefined);
-  }, [markAsRead]);
+/**
+ * Marks the room as read up to `eventId` with `/read_markers` (`m.fully_read` and an
+ * unthreaded `m.read`, or `m.read.private` when "hide activity" is on). Unthreaded, it
+ * also covers the room's threads. Cinny's own `useMarkAsRead` is not used: it sends
+ * `thread_id: "main"`, which the server rejects when the latest event is a thread reply,
+ * and that is the usual case in a topic stack.
+ * The local counts are cleared once the server has accepted the receipt.
+ */
+export function useMarkRoomRead(): (eventId: string) => void {
+  const ct = useClient();
+  const roomId = useRoom();
+  const { hideActivity } = useSettings();
+  return useCallback(
+    (eventId: string) => {
+      const send = async () => {
+        const receiptType = hideActivity ? 'm.read.private' : 'm.read';
+        const resp = await ct.requestAuthJSON(
+          postReadMarkers({
+            pathParams: { roomId },
+            body: { 'm.fully_read': eventId, [receiptType]: eventId },
+          })
+        );
+        const [err] = await parseMatrixResp<PostReadMarkersOK>(resp);
+        if (err) throw new Error(err.data.error ?? err.data.errcode ?? 'read marker refused');
+
+        await ct.storage.readReceipt.write.put({
+          id: getReadReceiptId(roomId, ct.session.userId, ThreadId.Main),
+          roomId,
+          userId: ct.session.userId,
+          type: receiptType,
+          eventId,
+          ts: Date.now(),
+          threadId: ThreadId.Main,
+        });
+        await ct.storage.unreadNotifications.write.delete(roomId);
+        await Promise.all(
+          ct.threadNotifications.read
+            .filter((n) => n.roomId === roomId)
+            .map((n) => ct.storage.unreadThreadNotifications.write.delete(n.id))
+        );
+      };
+      // eslint-disable-next-line no-console -- a lost receipt must not go unnoticed
+      send().catch((e) => console.warn('Trellis: read receipt not sent', e));
+    },
+    [ct, roomId, hideActivity]
+  );
 }

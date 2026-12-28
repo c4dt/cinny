@@ -44,6 +44,10 @@ composer, settings).
     `SettingsPages` enum, a "Trellis" menu item after "General", and one render line for
     `TrellisSettingsPage` (in `cinnyOverview.tsx`; its controls are in
     `BudgetSettings.tsx`, the pure helpers in `budget.ts`).
+- Read receipts: `useMarkRoomRead()` in `cinny.ts` posts `/read_markers` itself (`m.fully_read`
+  and an unthreaded `m.read`, or `m.read.private` when "hide activity" is on), which covers
+  threads. Cinny's `useMarkAsRead` is not used: it sends `thread_id: "main"`, which Synapse
+  rejects (400) when the latest event is a thread reply, the usual case in a topic stack.
 - Do not edit `RoomTimeline.tsx`, `thread-view/TimelineView.tsx`, `Message.tsx`,
   `src/client/*`, `src/app/state/settings.ts` or `package.json` for Trellis: upstream
   changes them often.

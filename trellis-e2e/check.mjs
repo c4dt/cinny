@@ -137,8 +137,34 @@ expect(
   'pins, extra spaces and collapsed sections are written to account data'
 );
 
+/* unread counts as a fresh client (another browser) gets them from the server; each call
+   signs in anew, as Synapse answers a repeated identical /sync from its cache for 2 minutes */
+const serverUnread = async () => {
+  const fresh = await login('alice');
+  const filter = JSON.stringify({
+    room: {
+      rooms: [ROOM],
+      timeline: { limit: 1, unread_thread_notifications: true },
+      state: { lazy_load_members: true },
+    },
+  });
+  const sync = await api(fresh, 'GET', `/sync?filter=${encodeURIComponent(filter)}`);
+  await api(fresh, 'POST', '/logout', {});
+  const r = sync.rooms?.join?.[ROOM] ?? {};
+  const threads = Object.values(r.unread_thread_notifications ?? {});
+  return (
+    (r.unread_notifications?.notification_count ?? 0) +
+    threads.reduce((n, t) => n + (t.notification_count ?? 0), 0)
+  );
+};
+const unreadBefore = await serverUnread();
 await row(ROOM, SPACE).locator('button').first().click();
 await p.waitForTimeout(6000);
+const unreadAfter = await serverUnread();
+expect(
+  unreadBefore > 0 && unreadAfter === 0,
+  `opening the room sends a read receipt the server accepts (unread ${unreadBefore} → ${unreadAfter})`
+);
 expect(
   decodeURIComponent(p.url()).includes('/trellis/' + ROOM),
   'clicking the room opens it beside the overview'

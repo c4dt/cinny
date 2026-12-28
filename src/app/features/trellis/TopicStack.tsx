@@ -284,7 +284,7 @@ export function TopicStack({ timeline, focusRef }: TopicStackProps) {
   const markRead = useMarkRoomRead();
   const latestMessageId = msgs[msgs.length - 1]?.id;
   useEffect(() => {
-    if (latestMessageId && document.visibilityState === 'visible') markRead();
+    if (latestMessageId && document.visibilityState === 'visible') markRead(latestMessageId);
   }, [latestMessageId, markRead]);
 
   /* ---- render ---- */
