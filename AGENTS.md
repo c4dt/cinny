@@ -102,7 +102,8 @@ composer, settings).
   8008). With `devbox run start` running too, `devbox run e2e` installs `playwright-core`
   (own `package.json` there, so the root one stays as upstream has it) and runs
   `check.mjs`: it seeds a room, a space, a DM (`seed.mjs`), signs in as alice in Chrome and
-  checks the landing page, the overview and the topic stack. Run it after an upstream
+  checks the landing page, the overview, the read receipt and the topic stack (`APP=<address>`
+  if the dev server is not on port 8080). Run it after an upstream
   merge. The console errors about URL previews and key backup come from the test server,
   not from Trellis. Start afresh: `kill $(cat trellis-e2e/.synapse/homeserver.pid)` and
   delete `trellis-e2e/.synapse`.
